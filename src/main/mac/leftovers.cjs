@@ -7,7 +7,8 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const {osa, asString, plist, mapLimit, LIB} = require('./sh.cjs');
-const {findApps, SYSTEM_ROOTS} = require('./programs.cjs');
+const {findApps, SYSTEM_ROOTS, present, bundleName} = require('./apps.cjs');
+const {folderTitle, appBrands, idName, known: knownItem} = require('./names.cjs');
 const {dirSize} = require('../programs.cjs');
 const {td} = require('../i18n.cjs');
 
@@ -58,6 +59,8 @@ class MacLeftovers {
     const apps = await findApps(['/Applications', '/Applications/Utilities', path.join(require('node:os').homedir(), 'Applications'), ...SYSTEM_ROOTS, '/System/Library/CoreServices'], 3);
     const infos = await mapLimit(apps, 8, p => plist(path.join(p, 'Contents', 'Info.plist')));
     const ids = new Set(), names = new Set(), vendors = new Set(), brands = new Set(), words = new Set();
+    // For readable titles: "com.hnc.Discord" → "Discord".
+    const list = apps.map((p, i) => ({path: p, name: bundleName(infos[i], p), bundleId: infos[i]?.CFBundleIdentifier || null}));
     apps.forEach((p, i) => {
       const id = (infos[i]?.CFBundleIdentifier || '').toLowerCase();
       if (id) { ids.add(id); const parts = id.split('.'); if (parts.length > 2) { vendors.add(parts.slice(0, 2).join('.')); if (parts[1].length > 3) { names.add(parts[1]); brands.add(parts[1]); } } }
@@ -65,7 +68,7 @@ class MacLeftovers {
       for (const w of path.basename(p, '.app').toLowerCase().split(/[^a-z0-9]+/)) if (w.length > 3) words.add(w);
       if (infos[i]?.CFBundleName) names.add(String(infos[i].CFBundleName).toLowerCase());
     });
-    return {ids, names, vendors, brands, words};
+    return {ids, names, vendors, brands, words, list};
   }
 
   async scan({categories}) {
@@ -91,7 +94,9 @@ class MacLeftovers {
       return parts.length < 3 && !/\s/.test(n) && n.length < 3;
     };
     const items = [];
-    const add = (type, full, title, extra = {}) => items.push({type, path: full, value: null, action: 'trash', title, target: null, admin: false, risk: 'low', ...extra});
+    // The title is a readable name; the path below it in the list keeps the real file name.
+    const spell = appBrands(inst.list);
+    const add = (type, full, title, extra = {}) => items.push({type, path: full, value: null, action: 'trash', title: folderTitle(title, inst.list, spell) || title, target: null, admin: false, risk: 'low', ...extra});
     const list = async dir => { try { return await fsp.readdir(dir, {withFileTypes: true}); } catch { return []; } };
 
     if (want.has('prefs')) for (const e of await list(path.join(LIB, 'Preferences'))) {
@@ -114,7 +119,7 @@ class MacLeftovers {
       const full = path.join(LIB, 'LaunchAgents', e.name);
       const p = await plist(full).catch(() => ({}));
       const exe = p.Program || (Array.isArray(p.ProgramArguments) ? p.ProgramArguments[0] : null);
-      if (exe && exe.startsWith('/') && !fs.existsSync(exe)) add('agents', full, p.Label || e.name, {target: exe, risk: 'medium'});
+      if (exe && exe.startsWith('/') && !present(exe)) add('agents', full, knownItem(p.Label)?.name || idName(p.Label || e.name.replace(/\.plist$/, ''), spell), {target: exe, risk: 'medium'});
     }
     await mapLimit(items, 6, async it => { try { const st = await fsp.stat(it.path); it.size = st.isDirectory() ? await dirSize(it.path, 2000) : st.size; } catch { it.size = 0; } });
     this.issues.clear();

@@ -82,6 +82,30 @@ const startup = [
   S('Adobe Update Service', 'Adobe Inc.', '"C:\\Program Files (x86)\\Common Files\\Adobe\\ARM\\armsvc.exe"', 'service', L('Service · Auto', 'Служба · Автоматически'), true, {state: 'Running', admin: true, scope: 'machine'})
 ];
 
+// macOS samples (?platform=darwin): background items with their readable name, app, developer and schedule.
+const AGENT = L('Launch agent · Only me', 'Агент запуска · Только я');
+const DAEMON = L('Background service (daemon)', 'Фоновая служба (демон)');
+const MS = (name, label, extra) => ({id: label.replace(/\W/g, ''), name, label, type: 'agent', scope: 'user', source: AGENT, enabled: true, canToggle: true, exists: true, verified: true, location: `/Users/alex/Library/LaunchAgents/${label}.plist`, ...extra});
+const macStartup = [
+  {id: 'login1', type: 'login', name: 'Spotify', command: '/Applications/Spotify.app', file: '/Applications/Spotify.app', location: '/Applications/Spotify.app', scope: 'user', source: L('Login item', 'Объект входа'), enabled: true, canToggle: false, exists: true, publisher: 'Spotify AB', verified: true, when: {load: true}},
+  MS('Google Updater', 'com.google.GoogleUpdater.wake', {belongsTo: 'Google Chrome', publisher: 'Google LLC', when: {every: 3600}, what: L('Checks about once an hour for updates to Google Chrome and other Google apps.', 'Примерно раз в час проверяет обновления Google Chrome и других приложений Google.'),
+    file: '/Users/alex/Library/Application Support/Google/GoogleUpdater/Current/GoogleUpdater.app', command: '/Users/alex/Library/Application Support/Google/GoogleUpdater/Current/GoogleUpdater.app/Contents/MacOS/GoogleUpdater --wake-all'}),
+  MS('Google Software Update', 'com.google.keystone.agent', {belongsTo: 'Google Chrome', empty: true, enabled: false, canToggle: false, exists: false, file: null, command: '', publisher: null, verified: false, when: {}}),
+  MS('Steam cleanup', 'com.valvesoftware.steamclean', {belongsTo: 'Steam', publisher: 'Valve Corporation', when: {load: true, watch: true}, file: '/Users/alex/Library/Application Support/Steam/SteamApps/steamclean', command: '/Users/alex/Library/Application Support/Steam/SteamApps/steamclean Public'}),
+  MS('Epic Games Launcher', 'com.epicgames.launcher', {exists: false, opens: '/Applications/Epic Games Launcher.app', file: '/Applications/Epic Games Launcher.app', command: 'open /Applications/Epic Games Launcher.app --args -silent', publisher: null, verified: false, when: {load: true}}),
+  MS('Zoom Updater', 'us.zoom.updater', {belongsTo: 'zoom.us', publisher: 'Zoom Video Communications, Inc.', scope: 'machine', source: L('Launch agent · All users', 'Агент запуска · Все пользователи'), when: {every: 3600}, location: '/Library/LaunchAgents/us.zoom.updater.plist', file: '/Applications/zoom.us.app/Contents/Library/LaunchAgents/ZoomUpdater.app/Contents/MacOS/ZoomUpdater', command: '/Applications/zoom.us.app/Contents/Library/LaunchAgents/ZoomUpdater.app/Contents/MacOS/ZoomUpdater --update'}),
+  MS('Zoom helper', 'us.zoom.ZoomDaemon', {belongsTo: 'zoom.us', publisher: 'Zoom Video Communications, Inc.', type: 'daemon', scope: 'machine', source: DAEMON, admin: true, when: {}, location: '/Library/LaunchDaemons/us.zoom.ZoomDaemon.plist', file: '/Library/PrivilegedHelperTools/us.zoom.ZoomDaemon', command: '/Library/PrivilegedHelperTools/us.zoom.ZoomDaemon'}),
+  MS('Windscribe helper', 'com.windscribe.helper.macos', {belongsTo: 'Windscribe', publisher: 'Windscribe Limited', type: 'daemon', scope: 'machine', source: DAEMON, admin: true, when: {always: true}, location: '/Library/LaunchDaemons/com.windscribe.helper.macos.plist', file: '/Library/PrivilegedHelperTools/com.windscribe.helper.macos', command: '/Library/PrivilegedHelperTools/com.windscribe.helper.macos'})
+];
+const MP = (name, publisher, version, size, used, extra = {}) => ({id: name.replace(/\W/g, ''), type: 'app', name, publisher, version, size: size && size * MB, lastUsed: used, installDate: '2026-01-10', location: `/Applications/${name}.app`, drive: 'Macintosh HD', canUninstall: true, broken: false, verified: true, arch: 'universal', ...extra});
+const macPrograms = [
+  MP('Blender', 'Stichting Blender Foundation', '4.6.2', 1180, '2026-11-30', {arch: 'arm'}), MP('Discord', 'Discord, Inc.', '0.0.360', 410, '2026-12-03'),
+  MP('Folx', 'Electronic Team, Inc.', '5.30', 95, '2025-03-02', {arch: 'intel', needsRosetta: true}), MP('Google Chrome', 'Google LLC', '143.0.7499', 690, '2026-12-04'),
+  MP('Hubstaff', 'NETSOFT HOLDINGS LLC', '1.6.29', 210, '2026-02-11', {arch: 'intel', needsRosetta: true}), MP('Safari', 'Apple', '26.2', 15, '2026-12-01', {type: 'apple', canUninstall: false}),
+  MP('Telegram', 'Telegram', '11.15', 180, '2026-12-04', {type: 'store'}), MP('Volume Mixer', null, '1.0', 4, '2026-11-20', {verified: false, arch: 'arm'}),
+  MP('WhatsApp', 'WhatsApp', '25.33', 260, '2026-12-02', {type: 'store'}), MP('zoom.us', 'Zoom Video Communications, Inc.', '6.6.10', 290, '2026-11-28', {arch: 'arm'})
+];
+
 const updates = {checkedAt: new Date().toISOString(), items: [
   {name: 'Visual Studio Code', id: 'Microsoft.VisualStudioCode', installed: '1.105.0', available: '1.106.2'},
   {name: 'Zoom Workplace', id: 'Zoom.Zoom', installed: '7.1.9', available: '7.2.1'},
@@ -130,7 +154,7 @@ const api = {
   'disk.last': async () => ({...await api['disk.analyze'](), at: earlier(), restored: true}),
   'scans.load': async ({kind}) => { const saved = savedScans.get(kind); if (saved && kind === 'cleaner') return {...saved, data: relabel(saved.data)}; return saved || (kind === 'duplicates' ? {v: 1, savedAt: earlier(), data: {...await api['disk.duplicates'](), root: 'C:\\', roots: ['C:\\'], minSize: MB, at: earlier()}} : null); },
   'scans.save': ({kind, data}) => { if (data == null) savedScans.delete(kind); else savedScans.set(kind, {v: 1, savedAt: new Date().toISOString(), data: structuredClone(data)}); return {ok: true}; },
-  'app.info': () => ({version: '2.10.0', electron: '44.8.0', dataPath: 'C:\\Users\\Alex\\AppData\\Roaming\\Aster'}),
+  'app.info': () => ({version: '2.11.0', electron: '44.8.0', dataPath: 'C:\\Users\\Alex\\AppData\\Roaming\\Aster'}),
   'system.info': () => MAC ? ({os: 'macOS Sequoia', osVersion: '15.6 (24G84)', build: 15, arch: 'arm64', hostname: 'Alex-MacBook-Pro', user: 'alex', model: 'MacBook Pro (Mac15,6)', cpu: 'Apple M3 Pro', cores: 12, gpu: ['Apple M3 Pro'], admin: false, mac: true, fda: false, memory: {total: 18 * GB, free: 3.1 * GB}, uptime: 302000, cpuLoad: 9,
     drives: [{name: 'Macintosh HD', root: '/', label: 'Macintosh HD', format: 'APFS', type: 'Fixed', total: 994 * GB, free: 212 * GB}, {name: 'Backup', root: '/Volumes/Backup', label: 'Backup', type: 'Removable', total: 2000 * GB, free: 1210 * GB}]}) : ({os: 'Windows 11 Pro', osVersion: L('25H2 (build 26200.6899)', '25H2 (сборка 26200.6899)'), arch: 'x64', hostname: 'ALEX-DESKTOP', user: 'alex', model: 'ASUS ROG Strix G16', cpu: 'AMD Ryzen 9 7945HX with Radeon Graphics', cores: 32, gpu: ['NVIDIA GeForce RTX 4070 Laptop GPU'], admin: false, memory: {total: 32 * GB, free: 13.4 * GB}, uptime: 192000, cpuLoad: 14,
     drives: [{name: 'C:', label: 'Windows', format: 'NTFS', type: 'Fixed', total: 1000 * GB, free: 214 * GB}, {name: 'D:', label: 'Data', format: 'NTFS', type: 'Fixed', total: 2000 * GB, free: 1480 * GB}]}),
@@ -178,14 +202,14 @@ const api = {
     : {path, hasDefault: false, keys: ['7-Zip', 'Adobe', 'Discord', 'Google', 'Microsoft', 'Mozilla', 'Spotify', 'Valve'].map(name => ({name, hasChildren: true})), values: [{name: 'Version', kind: 'String', data: '1.4.2'}, {name: 'InstallPath', kind: 'ExpandString', data: '%LOCALAPPDATA%\\Programs\\App'}, {name: 'Enabled', kind: 'DWord', data: 1}, {name: 'LastRun', kind: 'QWord', data: '133712345678901234'}, {name: 'Recent', kind: 'MultiString', data: ['one.txt', 'two.txt']}, {name: 'Blob', kind: 'Binary', data: '01,00,ff,a0,3c'}]},
   'registry.edit': () => ({ok: true}),
   'registry.search': async () => { await wait(500); return {results: [{path: 'HKEY_CURRENT_USER\\Software\\Spotify', kind: 'key', name: 'Spotify'}], complete: true}; },
-  'programs.list': async () => { await wait(400); return {items: programs.map(p => ({...p, measurable: !!p.location}))}; },
+  'programs.list': async () => { await wait(400); return MAC ? {items: macPrograms, appleSilicon: true} : {items: programs.map(p => ({...p, measurable: !!p.location}))}; },
   'programs.icons': () => ({}),
   'programs.size': async () => { await wait(350); return {size: Math.round((80 + Math.random() * 900) * MB), partial: false}; },
   'programs.uninstall': async () => { await wait(1500); return {removed: true}; },
   'programs.leftovers': async () => { await wait(700); return {items: [{id: 'l1', kind: 'folder', path: 'C:\\Users\\Alex\\AppData\\Roaming\\Old Game Launcher', reason: L('Matches program name', 'Совпадает с названием программы'), size: 214 * MB}, {id: 'l2', kind: 'registry', path: 'HKCU\\Software\\Old Game Launcher', reason: L('Program settings', 'Настройки программы'), detail: L('12 values, 3 subkeys', '12 параметров, 3 подраздела')}]}; },
   'programs.removeLeftovers': () => ({removed: 2, failed: [], bytes: 214 * MB}),
   'programs.removeEntry': () => ({ok: true}),
-  'startup.list': async () => { await wait(300); return {items: startup}; },
+  'startup.list': async () => { await wait(300); return {items: MAC ? macStartup : startup}; },
   'startup.icons': () => ({}),
   'startup.toggle': () => ({ok: true}),
   'startup.remove': () => ({ok: true}),

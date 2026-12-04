@@ -40,9 +40,21 @@ async function battery() {
   try {
     const out = await sh('/usr/sbin/ioreg', ['-rn', 'AppleSmartBattery'], {timeout: 5000});
     if (!out.trim()) return null;
-    const n = k => { const m = new RegExp(`"${k}" = (\\d+)`).exec(out); return m ? Number(m[1]) : null; };
+    // Newer macOS versions keep the capacities only inside "BatteryData" = {"DesignCapacity"=5760,…}, without spaces.
+    const n = k => { const m = new RegExp(`"${k}"\\s*=\\s*(\\d+)`).exec(out); return m ? Number(m[1]) : null; };
     const design = n('DesignCapacity'), max = n('NominalChargeCapacity') ?? n('AppleRawMaxCapacity');
-    return {cycles: n('CycleCount'), health: design && max ? Math.min(100, Math.round(100 * max / design)) : null, charging: /"IsCharging" = Yes/.test(out)};
+    const estimate = design && max ? Math.min(100, Math.round(100 * max / design)) : null;
+    return {cycles: n('CycleCount'), health: (await maximumCapacity()) ?? estimate, charging: /"IsCharging"\s*=\s*Yes/.test(out)};
+  } catch { return null; }
+}
+
+// The "Maximum Capacity" System Settings shows (Battery → Battery Health), which Apple calculates its own way.
+async function maximumCapacity() {
+  try {
+    const data = JSON.parse(await sh('/usr/sbin/system_profiler', ['-json', 'SPPowerDataType'], {timeout: 8000}));
+    const info = (data.SPPowerDataType || []).map(x => x.sppower_battery_health_info).find(Boolean);
+    const v = Number.parseInt(info?.sppower_battery_health_maximum_capacity, 10);
+    return v > 0 && v <= 100 ? v : null;
   } catch { return null; }
 }
 

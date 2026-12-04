@@ -547,6 +547,10 @@ textarea.input { height: auto; padding: 8px 11px; resize: vertical; font-family:
 .demo-banner { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 50; padding: 6px 14px; border-radius: 99px; background: var(--amber-soft); color: var(--amber-text); font-size: 12px; font-weight: 600; box-shadow: var(--shadow); }
 
 /* ---------- Explanations ---------- */
+dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; margin: 0; font-size: 13px; line-height: 1.45; }
+dl.facts dt { color: var(--text-3); }
+dl.facts dd { margin: 0; overflow-wrap: anywhere; }
+dl.facts dd.mono { font-family: var(--mono); font-size: 12px; }
 .explain { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-radius: var(--r); background: var(--surface-2); border: 1px solid var(--border); font-size: 13px; line-height: 1.5; user-select: text; }
 .ex-row { display: grid; grid-template-columns: 130px 1fr; gap: 12px; }
 .ex-k { color: var(--text-3); font-weight: 500; font-size: 12.5px; }

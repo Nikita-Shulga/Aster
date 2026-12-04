@@ -5,6 +5,8 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const {execFileSync} = require('node:child_process');
+const {appIndex} = require('./apps.cjs');
+const {folderTitle, appBrands} = require('./names.cjs');
 
 const HOME = os.homedir();
 const LIB = path.join(HOME, 'Library');
@@ -103,10 +105,15 @@ const SYSTEM = [
     ifDeleted: 'Apps may start a little slower once and download some content again. Your documents and settings are not here.',
     advice: 'Safe to clean. Quit apps you use heavily first for the best result.'
   // One location per app folder, so a single app's cache can be cleaned on its own.
-  }, () => [
-    ...subdirs(CACHES).filter(d => !OWN_CACHE_RULES.includes(d)).map(dir => ({dir, recursive: true, minAgeHours: 24, label: path.basename(dir)})),
-    {dir: CACHES, recursive: false, minAgeHours: 24, label: 'Loose files in ~/Library/Caches'}
-  ]),
+  // Folders named by identifiers get the app's name: "com.hnc.Discord" → "Discord" (the path below keeps the folder name).
+  }, async () => {
+    const apps = await appIndex().catch(() => []);
+    const spell = appBrands(apps);
+    return [
+      ...subdirs(CACHES).filter(d => !OWN_CACHE_RULES.includes(d)).map(dir => ({dir, recursive: true, minAgeHours: 24, label: folderTitle(path.basename(dir), apps, spell) || path.basename(dir)})),
+      {dir: CACHES, recursive: false, minAgeHours: 24, label: 'Loose files in ~/Library/Caches'}
+    ];
+  }),
   mac('logs', 'App logs', {
     contains: 'Text logs that apps write to record what they did (~/Library/Logs).',
     ifDeleted: 'Nothing you would notice. Only useful when troubleshooting a specific app.',

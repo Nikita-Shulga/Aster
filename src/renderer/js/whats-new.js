@@ -2,6 +2,18 @@
 // tests check that every version there is here too. os: 'win' / 'mac' marks a change for one platform only.
 export const RELEASES = [
   {
+    version: '2.11.0', date: '2026-12-04',
+    title: {en: 'Real names for Mac apps and background items', ru: 'Понятные названия приложений и фоновых процессов на Mac'},
+    items: [
+      {os: 'mac', en: 'Startup shows real names instead of codes like “com.google.keystone.agent”, the app each item belongs to, its developer and when it runs.', ru: 'В «Автозагрузке» вместо кодов вроде «com.google.keystone.agent» — настоящие названия, приложение, разработчик и когда процесс запускается.'},
+      {os: 'mac', en: 'Startup: a Details window explains what common background items do; empty entries and agents of removed apps are marked.', ru: '«Автозагрузка»: окно «Подробнее» объясняет, что делают известные фоновые процессы; пустые записи и агенты удалённых приложений отмечены.'},
+      {os: 'mac', en: 'Programs: the publisher comes from the app’s signature, hidden characters are removed from names, and unverified apps are marked.', ru: '«Программы»: издатель берётся из подписи приложения, из названий убраны невидимые символы, непроверенные приложения отмечены.'},
+      {os: 'mac', en: 'Programs: Intel-only apps that need Rosetta are marked, with a Processor filter, before Rosetta goes away after macOS 27.', ru: '«Программы»: отмечены приложения только для Intel, которым нужна Rosetta, и есть фильтр «Процессор» — Rosetta уйдёт после macOS 27.'},
+      {os: 'mac', en: 'Readable names for app caches in Cleaner, in Leftovers and in the Disk analyzer (“Discord” instead of “com.hnc.Discord”).', ru: 'Понятные названия кэшей приложений в «Очистке», «Остатках» и анализаторе диска («Discord» вместо «com.hnc.Discord»).'},
+      {os: 'mac', en: 'Overview: battery health shows again on newer macOS, matching Maximum Capacity in System Settings.', ru: '«Обзор»: состояние аккумулятора снова отображается в новых версиях macOS и совпадает с «Максимальной ёмкостью» в Системных настройках.'}
+    ]
+  },
+  {
     version: '2.10.0', date: '2026-11-17',
     title: {en: 'Delete from Largest files, sizes in Programs', ru: 'Удаление из «Крупнейших файлов», размеры в «Программах»'},
     items: [

@@ -5,26 +5,11 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const {sh, osa, asString, plist, mapLimit, HOME, LIB, volumeOf} = require('./sh.cjs');
+const {sh, osa, asString, plist, mapLimit, LIB, volumeOf} = require('./sh.cjs');
+const {ROOTS, SYSTEM_ROOTS, findApps, bundleName, codeSign, archOf, mainExecutable, appleSilicon} = require('./apps.cjs');
+const {clean, publisherOf} = require('./names.cjs');
 const {dirSize} = require('../programs.cjs');
 const {td} = require('../i18n.cjs');
-
-const ROOTS = ['/Applications', '/Applications/Utilities', path.join(HOME, 'Applications')];
-const SYSTEM_ROOTS = ['/System/Applications', '/System/Applications/Utilities'];
-
-async function findApps(roots, depth = 2) {
-  const out = [];
-  const visit = async (dir, d) => {
-    let entries; try { entries = await fsp.readdir(dir, {withFileTypes: true}); } catch { return; }
-    for (const e of entries) {
-      const full = path.join(dir, e.name);
-      if (e.name.endsWith('.app') && (e.isDirectory() || e.isSymbolicLink())) out.push(full);
-      else if (e.isDirectory() && !e.isSymbolicLink() && d > 1 && !e.name.startsWith('.')) await visit(full, d - 1);
-    }
-  };
-  for (const r of roots) await visit(r, depth);
-  return [...new Set(out)];
-}
 
 // mdls with a single attribute and many files prints one NUL-separated value per file, in order.
 async function mdlsBatch(attr, files) {
@@ -35,12 +20,6 @@ async function mdlsBatch(attr, files) {
   } catch { return files.map(() => null); }
 }
 const toDate = v => { const d = v ? Date.parse(v.replace(' +0000', 'Z').replace(' ', 'T')) : NaN; return Number.isFinite(d) ? new Date(d).toISOString().slice(0, 10) : null; };
-function publisherFrom(copyright, bundleId) {
-  const c = String(copyright || '').replace(/copyright|©|\(c\)|all rights reserved\.?|\d{4}(\s*[-–]\s*\d{4})?/gi, ' ').replace(/[.,]+\s*$/, '').replace(/\s+/g, ' ').trim();
-  if (c && c.length < 60) return c.replace(/^[,.\s]+/, '');
-  const parts = String(bundleId || '').split('.');
-  return parts.length > 2 ? parts[1].charAt(0).toUpperCase() + parts[1].slice(1) : null;
-}
 
 class MacPrograms {
   constructor({store, getIcon, trash}) { this.store = store; this.getIcon = getIcon; this.trash = trash; this.items = new Map(); this.leftovers = new Map(); }
@@ -49,6 +28,12 @@ class MacPrograms {
     const paths = await findApps(ROOTS);
     const infos = await mapLimit(paths, 8, p => plist(path.join(p, 'Contents', 'Info.plist')));
     const [sizes, used, added] = await Promise.all([mdlsBatch('kMDItemPhysicalSize', paths), mdlsBatch('kMDItemLastUsedDate', paths), mdlsBatch('kMDItemDateAdded', paths)]);
+    // The signature names the developer macOS verified ("Valve Corporation"); the processor types come from the app's program.
+    const facts = await mapLimit(paths, 8, async (p, i) => {
+      const apple = /^com\.apple\./.test(infos[i]?.CFBundleIdentifier || '');
+      const exe = mainExecutable(p, infos[i]);
+      return {signer: apple ? null : await codeSign(p), arch: exe ? await archOf(exe) : null};
+    });
     this.items.clear();
     const out = [];
     paths.forEach((p, i) => {
@@ -57,11 +42,16 @@ class MacPrograms {
       const apple = /^com\.apple\./.test(bundleId || '');
       const store = fs.existsSync(path.join(p, 'Contents', '_MASReceipt'));
       const id = crypto.createHash('sha1').update(p).digest('hex').slice(0, 16);
+      const name = bundleName(info, p);
+      const {signer = null, arch = null} = facts[i] || {};
       const item = {
-        id, type: apple ? 'apple' : store ? 'store' : 'app', bundleId,
-        name: info.CFBundleDisplayName || info.CFBundleName || path.basename(p, '.app'),
-        version: info.CFBundleShortVersionString || info.CFBundleVersion || '',
-        publisher: apple ? 'Apple' : publisherFrom(info.NSHumanReadableCopyright, bundleId),
+        id, type: apple ? 'apple' : store ? 'store' : 'app', bundleId, name,
+        version: clean(String(info.CFBundleShortVersionString || info.CFBundleVersion || '')),
+        publisher: publisherOf({apple, signer, copyright: info.NSHumanReadableCopyright, bundleId, name}),
+        // verified: macOS knows who made it (Developer ID, App Store or Apple). Others are signed ad hoc or not at all.
+        verified: apple || ['developer', 'appstore', 'apple'].includes(signer?.kind),
+        signature: apple ? 'apple' : signer?.kind || null,
+        arch, needsRosetta: appleSilicon() && arch === 'intel',
         location: p, drive: volumeOf(p),
         size: sizes[i] && Number(sizes[i]) > 0 ? Number(sizes[i]) : null,
         installDate: toDate(added[i]), lastUsed: toDate(used[i]),
@@ -70,7 +60,7 @@ class MacPrograms {
       this.items.set(id, item); out.push(item);
     });
     out.sort((a, b) => a.name.localeCompare(b.name, undefined, {sensitivity: 'base'}));
-    return {items: out};
+    return {items: out, appleSilicon: appleSilicon()};
   }
 
   async icons({ids}) {

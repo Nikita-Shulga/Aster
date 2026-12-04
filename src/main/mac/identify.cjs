@@ -4,6 +4,7 @@ const path = require('node:path');
 const os = require('node:os');
 const {EXT} = require('../identify.cjs');
 const {td} = require('../i18n.cjs');
+const {folderTitle} = require('./names.cjs');
 
 const HOME = os.homedir().toLowerCase();
 const LIB = HOME + '/library';
@@ -45,7 +46,7 @@ function explain(p, isDir, programs) {
   if (/^\/private\/var\/vm\/swapfile/.test(l)) return R('keep', 'Virtual memory', 'Swap space macOS uses when RAM is full.', 'Leave it. Quitting memory-heavy apps shrinks it.', 'macOS');
   if (/^\/private\/var\/folders(\/|$)/.test(l)) return R('safe', 'Temporary & cache files', 'Per-user temporary and cache files.', 'Use the Cleaner’s Temporary files and Quick Look items instead of deleting by hand.', 'macOS');
   if (/^\/library\/(developer\/commandlinetools|apple|frameworks|extensions|audio)(\/|$)/.test(l)) return R('keep', 'Shared system component', 'Components shared by apps or developer tools.', 'Don’t delete by hand.', 'macOS');
-  if (/^\/applications\/[^/]+\.app/.test(l) || /\/applications\/[^/]+\.app/.test(l)) return R('keep', 'Application', td('The {app} app.', {app: owner || title(name)}), 'Uninstall it from Programs so Aster also removes its leftovers.', owner || title(path.basename(p)));
+  if (/^\/applications\/[^/]+\.app/.test(l) || /\/applications\/[^/]+\.app/.test(l)) return R('keep', 'Application', td('The {app} app.', {app: owner || title(path.basename(p))}), 'Uninstall it from Programs so Aster also removes its leftovers.', owner || title(path.basename(p)));
   if (l.startsWith(LIB + '/developer/xcode/deriveddata')) return R('safe', 'Xcode build files', 'Intermediate build products Xcode recreates.', 'Safe to delete; the Cleaner removes them.', 'Xcode');
   if (l.startsWith(LIB + '/developer/xcode/archives')) return R('review', 'Xcode archives', 'Archived app builds, needed to symbolicate crash reports of released versions.', 'Keep archives of versions you still support.', 'Xcode');
   if (l.startsWith(LIB + '/developer/xcode/ios devicesupport')) return R('review', 'iOS device support', 'Debug symbols for connected iPhones.', 'Delete versions you no longer test on.', 'Xcode');
@@ -56,7 +57,7 @@ function explain(p, isDir, programs) {
   if (l.startsWith(LIB + '/messages')) return R('keep', 'Messages history', 'Your iMessage and SMS history and attachments.', 'Delete conversations in Messages, or enable “Keep messages: 1 year”.', 'Messages');
   if (/\.photoslibrary(\/|$)/.test(l)) return R('keep', 'Photos library', 'Your Photos library with all photos and edits.', 'Never delete by hand. Use Photos to remove pictures.', 'Photos');
   if (/docker\.raw$/.test(l) || l.includes('/containers/com.docker.docker/')) return R('keep', 'Docker virtual disk', 'All Docker images and containers.', 'Free space with “docker system prune”, not by deleting this file.', 'Docker');
-  if (l.includes('/library/caches/')) return R('safe', 'Cache', owner ? td('Cached data of {owner}.', {owner}) : 'Cached data.', 'Safe to delete — the Cleaner does this automatically.', owner || title(l.split('/library/caches/')[1].split('/')[0]));
+  if (l.includes('/library/caches/')) return R('safe', 'Cache', owner ? td('Cached data of {owner}.', {owner}) : 'Cached data.', 'Safe to delete — the Cleaner does this automatically.', owner || folderTitle(p.split(/\/Library\/Caches\//i)[1]?.split('/')[0] || '', programs));
   if (l.includes('/library/logs/')) return R('safe', 'Logs', 'Log files.', 'Safe to delete.', owner);
   if (l.startsWith(HOME + '/.trash')) return R('review', 'Trash', 'Files you deleted.', 'Empty the Trash when you’re sure.', 'Finder');
   if (/\.(dmg|pkg|mpkg)$/.test(l)) return R('safe', 'Installer', 'A disk image or installer package used to install an app.', 'Safe to delete once the app is installed.', owner || (l.startsWith(HOME + '/downloads') ? 'Your downloads' : null));

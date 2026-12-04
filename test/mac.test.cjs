@@ -77,8 +77,10 @@ test('cleaner: single files and single locations can be cleaned on their own', a
     assert.ok(fs.existsSync(secret));
     // Per-app cache locations: only the chosen folder is cleaned.
     const {allRules} = require('../src/main/mac/cleaner-rules.cjs');
-    const caches = allRules().find(x => x.id === 'macos.appcaches').resolve();
+    const caches = await allRules().find(x => x.id === 'macos.appcaches').resolve();
     assert.ok(caches.length > 1 && caches.every(t => t.dir.startsWith(path.join(os.homedir(), 'Library', 'Caches'))));
+    // Each app's folder is labelled with a readable name ("com.hnc.Discord" → "Discord"); Apple's own say "macOS: …".
+    for (const t of caches) assert.ok(t.label && (!/^com\.apple\./.test(t.label)), `${t.dir} → ${t.label}`);
   } finally { process.env.TMPDIR = prev; }
 });
 
@@ -87,7 +89,13 @@ test('programs: lists app bundles with identifiers and finds leftovers', async (
   const p = new MacPrograms({store, getIcon: async () => null, trash: async () => {}});
   const {items} = await p.list();
   assert.ok(items.length > 0, 'at least one app in /Applications');
-  for (const it of items) { assert.ok(it.name && it.location.endsWith('.app') && it.drive, JSON.stringify(it)); assert.ok(['app', 'store', 'apple'].includes(it.type)); }
+  for (const it of items) {
+    assert.ok(it.name && it.location.endsWith('.app') && it.drive, JSON.stringify(it)); assert.ok(['app', 'store', 'apple'].includes(it.type));
+    // Names and publishers are clean, and every app says which processors it is built for and whether macOS knows its maker.
+    assert.ok(!/[\u200B-\u200F\u202A-\u202E\uFEFF]/.test(it.name + (it.publisher || '')), JSON.stringify(it.name));
+    assert.ok([null, 'arm', 'universal', 'intel', 'script'].includes(it.arch) && typeof it.verified === 'boolean', JSON.stringify(it));
+    if (it.type === 'apple') assert.strictEqual(it.publisher, 'Apple');
+  }
   const one = items.find(i => i.canUninstall) || items[0];
   const lo = await p.scanLeftovers({id: one.id});
   assert.ok(Array.isArray(lo.items));
@@ -98,7 +106,13 @@ test('startup: lists launch agents and daemons', async () => {
   const {MacStartup} = require('../src/main/mac/startup.cjs');
   const s = new MacStartup({store, getIcon: async () => null, trash: async () => {}});
   const {items} = await s.list();
-  for (const it of items) { assert.ok(['login', 'agent', 'daemon'].includes(it.type)); assert.ok(typeof it.enabled === 'boolean'); assert.ok(!/^com\.apple\./.test(it.label || '')); }
+  for (const it of items) {
+    assert.ok(['login', 'agent', 'daemon'].includes(it.type)); assert.ok(typeof it.enabled === 'boolean'); assert.ok(!/^com\.apple\./.test(it.label || ''));
+    // A readable name, never the raw reverse-DNS label ("com.google.keystone.agent").
+    assert.ok(it.name && !/^[a-z]{2,6}\.[\w-]+\.[\w.-]+$/.test(it.name), `${it.label} → ${it.name}`);
+    assert.ok(it.when && typeof it.when === 'object', it.label);
+    if (it.empty) assert.ok(!it.canToggle && !it.enabled, it.label);
+  }
 });
 
 test('leftovers: scan returns well-formed items and never flags Apple data', async () => {

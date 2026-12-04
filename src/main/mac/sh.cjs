@@ -52,10 +52,18 @@ async function plist(file) {
   catch {
     // plutil cannot convert plists that contain dates or data to JSON; fall back to the keys we need.
     const out = {};
-    for (const key of ['CFBundleIdentifier', 'CFBundleName', 'CFBundleDisplayName', 'CFBundleShortVersionString', 'CFBundleVersion', 'NSHumanReadableCopyright', 'Label', 'Program', 'Disabled', 'RunAtLoad', 'KeepAlive']) {
+    for (const key of ['CFBundleIdentifier', 'CFBundleName', 'CFBundleDisplayName', 'CFBundleExecutable', 'CFBundleShortVersionString', 'CFBundleVersion', 'NSHumanReadableCopyright',
+      'Label', 'Program', 'BundleProgram', 'Disabled', 'RunAtLoad', 'KeepAlive', 'StartInterval']) {
       try { out[key] = (await sh('/usr/bin/plutil', ['-extract', key, 'raw', '-o', '-', '--', file], {timeout: 5000})).trim(); } catch {}
     }
-    try { out.ProgramArguments = JSON.parse(await sh('/usr/bin/plutil', ['-extract', 'ProgramArguments', 'json', '-o', '-', '--', file], {timeout: 5000})); } catch {}
+    // raw gives "true"/"false" and numbers as text.
+    for (const key of ['RunAtLoad', 'Disabled']) if (key in out) out[key] = out[key] === 'true' || out[key] === '1';
+    if ('StartInterval' in out) out.StartInterval = Number(out.StartInterval) || null;
+    // Launch agent keys only for launch agents (they have a Label), not for an app's Info.plist.
+    for (const key of out.Label ? ['ProgramArguments', 'AssociatedBundleIdentifiers', 'WatchPaths', 'QueueDirectories', 'StartCalendarInterval', 'MachServices', 'KeepAlive'] : []) {
+      if (key === 'KeepAlive' && key in out && out[key] !== '') { out[key] = out[key] === 'true' || out[key] === '1'; continue; }
+      try { out[key] = JSON.parse(await sh('/usr/bin/plutil', ['-extract', key, 'json', '-o', '-', '--', file], {timeout: 5000})); } catch {}
+    }
     return out;
   }
 }

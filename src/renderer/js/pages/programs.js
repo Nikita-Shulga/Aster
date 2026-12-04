@@ -2,7 +2,7 @@ import {html, ic, api, app, bytes, num, date, checkbox, empty, modal, toast, ava
 import {definePage} from '../page.js';
 import {chip, countOptions, search as searchBox, resultLine, filterHandlers, SIZE_BUCKETS, AGE_BUCKETS, daysSince, bucketTest} from '../filters.js';
 
-const DEFAULT_FILTERS = {search: '', type: 'all', drive: 'all', publisher: 'all', size: 'all', age: 'all', used: 'all'};
+const DEFAULT_FILTERS = {search: '', type: 'all', drive: 'all', publisher: 'all', size: 'all', age: 'all', used: 'all', arch: 'all'};
 // Labels are getters so they follow the interface language.
 const opt = (value, key, extra) => ({value, ...extra, get label() { return t(key); }});
 // macOS tracks when each app was last opened — great for finding apps you never use.
@@ -18,10 +18,12 @@ const TYPES = isMac
   ? [opt('app', 'programs.type.app'), opt('store', 'programs.type.appStore'), opt('apple', 'programs.type.apple')]
   : [opt('desktop', 'programs.type.desktop'), opt('store', 'programs.type.store'), opt('broken', 'programs.type.broken'), opt('noremove', 'programs.type.noremove')];
 const typeTest = (i, v) => v === 'all' || (v === 'broken' ? i.broken : v === 'noremove' ? !i.canUninstall && !i.broken : i.type === v);
+// macOS: which processors an app is built for. Intel-only apps need Rosetta on Apple silicon.
+const ARCHS = [opt('arm', 'programs.arch.arm'), opt('universal', 'programs.arch.universal'), opt('intel', 'programs.arch.intel')];
 
 async function load(page) {
   s.loading = true; page.update();
-  try { s.items = (await api('programs.list')).items; s.selected.clear(); s.sizes.clear(); }
+  try { const r = await api('programs.list'); s.items = r.items; s.appleSilicon = !!r.appleSilicon; s.selected.clear(); s.sizes.clear(); }
   finally { s.loading = false; page.update(); }
   measureMissing(page);
 }
@@ -59,6 +61,7 @@ function matches(i, skip) {
     (skip === 'size' || bucketTest(SIZE_BUCKETS, f.size, sizeOf(i))) &&
     (skip === 'age' || bucketTest(AGE_BUCKETS, f.age, daysSince(i.installDate))) &&
     (skip === 'used' || f.used === 'all' || USED_BUCKETS.find(b => b.value === f.used).test(daysSince(i.lastUsed))) &&
+    (skip === 'arch' || f.arch === 'all' || i.arch === f.arch) &&
     (!q || i.name.toLowerCase().includes(q) || (i.publisher || '').toLowerCase().includes(q) || (i.location || '').toLowerCase().includes(q));
 }
 
@@ -148,6 +151,7 @@ export default definePage({
     const total = s.items.reduce((n, i) => n + (sizeOf(i) || 0), 0);
     const counts = {all: s.items.length, desktop: s.items.filter(i => i.type === 'desktop').length, store: s.items.filter(i => i.type === 'store').length, broken: s.items.filter(i => i.broken).length};
     const sel = s.items.filter(i => s.selected.has(i.id));
+    const rosetta = isMac ? s.items.filter(i => i.needsRosetta) : [];
     return html`${head}
       <div class="card">
         <div class="prog-stats">
@@ -167,8 +171,10 @@ export default definePage({
           ${chip('publisher', t('programs.publisher'), countOptions(s.items.filter(i => matches(i, 'publisher')), i => i.publisher || null, {unknown: t('programs.noPublisher')}), s.f.publisher)}
           ${chip('size', t('programs.size'), SIZE_BUCKETS.map(b => ({value: b.value, label: b.label, test: b.test, count: s.items.filter(i => matches(i, 'size') && sizeOf(i) != null && b.test(sizeOf(i))).length})), s.f.size)}
           ${isMac ? chip('used', t('programs.lastOpened'), USED_BUCKETS.map(b => ({value: b.value, label: b.label, test: b.test, count: s.items.filter(i => matches(i, 'used') && b.test(daysSince(i.lastUsed))).length})), s.f.used, {allLabel: t('programs.anyTime')}) : ''}
+          ${isMac ? chip('arch', t('programs.arch'), ARCHS.map(o => ({value: o.value, label: o.label, count: s.items.filter(i => matches(i, 'arch') && i.arch === o.value).length})), s.f.arch) : ''}
           ${chip('age', t(isMac ? 'programs.added' : 'programs.installed'), AGE_BUCKETS.map(b => ({value: b.value, label: b.label, test: b.test, count: s.items.filter(i => matches(i, 'age') && daysSince(i.installDate) != null && b.test(daysSince(i.installDate))).length})), s.f.age, {allLabel: t('programs.anyTime')})}
         </div>
+        ${rosetta.length && s.f.arch !== 'intel' ? html`<div class="callout amber" style="margin:12px 16px 0">${ic('info', 16)}<div class="grow">${th('programs.rosettaNote', {count: rosetta.length})}</div><button class="btn btn-secondary btn-sm" data-action="showIntel">${t('programs.showIntel')}</button></div>` : ''}
         ${resultLine(list.length, s.items.length, s.f, 'programs.showing')}
         ${list.length ? html`<div class="table-wrap" style="margin-top:8px"><table class="table">
           <thead><tr><th class="w-cb">${checkbox(`data-change="all" aria-label="${t('programs.selectAll')}"`, list.length && list.every(i => s.selected.has(i.id)), list.some(i => s.selected.has(i.id)) && !list.every(i => s.selected.has(i.id)))}</th>
@@ -176,7 +182,7 @@ export default definePage({
           <tbody>${list.map(i => html`<tr class="${s.selected.has(i.id) ? 'selected' : ''}">
             <td class="w-cb">${checkbox(str(html`data-change="pick" data-id="${i.id}" aria-label="${t('programs.selectOne', {name: i.name})}"`), s.selected.has(i.id))}</td>
             <td><div class="cell-main"><span data-icon="${i.id}">${avatar(i.name, s.icons.get(i.id), 32)}</span>
-              <div class="truncate"><div class="t truncate">${i.name} ${i.type === 'store' ? html`<span class="badge blue">${isMac ? 'App Store' : 'Store'}</span>` : ''}${i.type === 'apple' ? html`<span class="badge">${t('programs.builtIn')}</span>` : ''} ${i.broken ? html`<span class="badge amber">${t('programs.broken')}</span>` : ''}</div>
+              <div class="truncate"><div class="t truncate">${i.name} ${i.type === 'store' ? html`<span class="badge blue">${isMac ? 'App Store' : 'Store'}</span>` : ''}${i.type === 'apple' ? html`<span class="badge">${t('programs.builtIn')}</span>` : ''} ${i.broken ? html`<span class="badge amber">${t('programs.broken')}</span>` : ''}${i.needsRosetta ? html` <span class="badge amber" title="${t('programs.intelTip')}">${t('programs.intelBadge')}</span>` : ''}${isMac && i.verified === false ? html` <span class="badge" title="${t('programs.unverifiedTip')}">${t('programs.unverified')}</span>` : ''}</div>
               <div class="s truncate">${[i.publisher, i.version].filter(Boolean).join(' · ') || '—'}</div></div></div></td>
             <td title="${i.location || ''}">${i.drive ? html`<span class="drive-tag">${i.drive}</span>` : html`<span class="faint">—</span>`}</td>
             <td class="muted num" style="white-space:nowrap">${date(isMac ? i.lastUsed : i.installDate)}</td>
@@ -199,6 +205,7 @@ export default definePage({
   on: {
     refresh() { return load(this); },
     ...filterHandlers(() => s.f, DEFAULT_FILTERS),
+    showIntel() { s.f.arch = 'intel'; this.update(); },
     quickDrive(el) { s.f.drive = s.f.drive === el.dataset.drive ? 'all' : el.dataset.drive; this.update(); },
     sort(el) { const k = el.dataset.sort; if (s.sort === k) s.dir *= -1; else { s.sort = k; s.dir = ['name', 'publisher', 'drive'].includes(k) ? 1 : -1; } this.update(); },
     pick(el) { el.checked ? s.selected.add(el.dataset.id) : s.selected.delete(el.dataset.id); this.update(); },

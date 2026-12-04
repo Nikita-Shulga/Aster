@@ -13,6 +13,34 @@ const SCOPES = [opt('user', 'startup.scope.user'), opt('machine', 'startup.scope
 const driveOfItem = i => driveOf(i.file) || driveOf(String(i.command || '').replace(/^"/, ''));
 const st = shared.startup;
 
+// "every hour", "every 15 minutes", "every 2 days"
+function every(sec) {
+  const [n, unit] = sec % 86400 === 0 ? [sec / 86400, 'Day'] : sec % 3600 === 0 ? [sec / 3600, 'Hour'] : [Math.max(1, Math.round(sec / 60)), 'Minute'];
+  return n === 1 ? t(`startup.when.every${unit}`) : t(`startup.when.every${unit}s`, {count: n});
+}
+// When a Mac item runs, in words: "At login, every hour".
+function whenText(i) {
+  const w = i.when;
+  if (!w) return '';
+  const parts = [];
+  if (w.always) parts.push(t('startup.when.always'));
+  else if (w.load) parts.push(t(i.type === 'daemon' ? 'startup.when.boot' : 'startup.when.login'));
+  if (w.every) parts.push(every(w.every));
+  if (w.calendar) parts.push(t('startup.when.calendar'));
+  if (w.watch) parts.push(t('startup.when.watch'));
+  if (!parts.length) parts.push(t('startup.when.demand'));
+  const text = parts.join(', ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+// Second line of a Mac row: the app it belongs to, who made it and when it runs. The technical name is in the tooltip and in Details.
+function macLine(i) {
+  // A missing or empty item has no program to check, so "Unknown publisher" would say nothing.
+  const who = i.publisher ? html`<span>${i.publisher}</span>` : i.exists && !i.empty ? html`<span class="faint">${t('startup.status.unsigned')}</span>` : '';
+  const lead = i.belongsTo ? html`<span>${t('startup.partOf', {app: i.belongsTo})}</span>` : '';
+  const when = i.empty ? '' : whenText(i);
+  return [lead, who, when ? html`<span>${when}</span>` : ''].filter(Boolean).map((x, n) => n ? html` · ${x}` : x);
+}
+
 async function load() {
   s.loading = true; s.page?.update();
   try { const r = await api('startup.list'); st.items = r.items; st.unavailable = !!r.loginItemsUnavailable; notify(); }
@@ -52,7 +80,7 @@ function matches(i, skip) {
     (skip === 'drive' || f.drive === 'all' || (driveOfItem(i) || '__none') === f.drive) &&
     (skip === 'scope' || f.scope === 'all' || i.scope === f.scope) &&
     (skip === 'publisher' || f.publisher === 'all' || (i.publisher || '__none') === f.publisher) &&
-    (!q || i.name.toLowerCase().includes(q) || (i.publisher || '').toLowerCase().includes(q) || (i.command || '').toLowerCase().includes(q));
+    (!q || [i.name, i.publisher, i.command, i.label, i.belongsTo].some(x => (x || '').toLowerCase().includes(q)));
 }
 const inTab = () => (st.items || []).filter(TABS.find(x => x.id === s.tab).test);
 function visible() {
@@ -72,12 +100,14 @@ export default definePage({
     if (!st.items) return html`${head}<div class="card card-pad">${[1, 2, 3, 4, 5].map(() => html`<div class="skeleton" style="height:44px;margin:8px 0"></div>`)}</div>`;
     const apps = st.items.filter(TABS[0].test);
     const enabled = apps.filter(i => i.enabled).length;
+    // Empty entries start nothing, so they are neither on nor off.
+    const disabled = apps.filter(i => !i.enabled && !i.empty).length;
     const missing = st.items.filter(i => i.type !== 'service' && !i.exists && i.file).length;
     const list = visible();
     return html`${head}
       <div class="grid grid-3" style="margin-bottom:16px">
         <div class="card card-pad row" style="gap:14px"><div class="tile green">${ic('play', 18)}</div><div class="stat"><span class="k">${t('startup.stat.enabled')}</span><span class="v num">${num(enabled)}</span></div></div>
-        <div class="card card-pad row" style="gap:14px"><div class="tile gray">${ic('stop', 18)}</div><div class="stat"><span class="k">${t('startup.stat.disabled')}</span><span class="v num">${num(apps.length - enabled)}</span></div></div>
+        <div class="card card-pad row" style="gap:14px"><div class="tile gray">${ic('stop', 18)}</div><div class="stat"><span class="k">${t('startup.stat.disabled')}</span><span class="v num">${num(disabled)}</span></div></div>
         <div class="card card-pad row" style="gap:14px"><div class="tile ${missing ? 'amber' : 'gray'}">${ic('alert', 18)}</div><div class="stat"><span class="k">${t('startup.stat.missing')}</span><span class="v num">${num(missing)}</span></div></div>
       </div>
       <div class="card">
@@ -100,12 +130,14 @@ export default definePage({
             const lockedAdmin = i.admin && !app.system?.admin && !isMac;
             return html`<tr>
               <td style="max-width:460px"><div class="cell-main"><span data-icon="${i.id}">${avatar(i.name, s.icons.get(i.id), 32)}</span>
-                <div class="truncate"><div class="t truncate">${i.name} ${!i.exists && i.file && i.type !== 'service' ? html`<span class="badge amber">${t('startup.status.missing')}</span>` : ''} ${i.type === 'service' && i.state === 'Running' ? html`<span class="badge green">${t('startup.running')}</span>` : ''}</div>
-                <div class="s truncate mono selectable" title="${i.command}">${i.publisher ? html`<span style="font-family:var(--font)">${i.publisher} · </span>` : ''}${i.command}</div></div></div></td>
+                <div class="truncate"><div class="t truncate">${i.name} ${!i.exists && i.file && i.type !== 'service' ? html`<span class="badge amber">${t(i.opens ? 'startup.status.appMissing' : 'startup.status.missing')}</span>` : ''} ${i.empty ? html`<span class="badge" title="${t('startup.emptyTip')}">${t('startup.emptyBadge')}</span>` : ''} ${i.type === 'service' && i.state === 'Running' ? html`<span class="badge green">${t('startup.running')}</span>` : ''}</div>
+                ${isMac ? html`<div class="s truncate selectable" title="${[i.label, i.command].filter(Boolean).join('\n')}">${macLine(i)}</div>`
+                  : html`<div class="s truncate mono selectable" title="${i.command}">${i.publisher ? html`<span style="font-family:var(--font)">${i.publisher} · </span>` : ''}${i.command}</div>`}</div></div></td>
               <td>${driveOfItem(i) ? html`<span class="drive-tag">${driveOfItem(i)}</span>` : html`<span class="faint">—</span>`}</td>
               <td class="muted" style="white-space:nowrap;font-size:12.5px">${i.source}</td>
-              <td>${i.canToggle ? html`<input type="checkbox" class="switch" data-change="toggle" data-id="${i.id}" ${i.enabled ? 'checked' : ''} ${s.busy.has(i.id) ? 'disabled' : ''} title="${lockedAdmin ? t('startup.requiresAdmin') : i.enabled ? t('startup.status.on') : t('startup.status.off')}" aria-label="${t('startup.runAtStartup', {name: i.name})}">` : html`<span class="faint" style="font-size:12px">${t('startup.once')}</span>`}</td>
+              <td>${i.canToggle ? html`<input type="checkbox" class="switch" data-change="toggle" data-id="${i.id}" ${i.enabled ? 'checked' : ''} ${s.busy.has(i.id) ? 'disabled' : ''} title="${lockedAdmin ? t('startup.requiresAdmin') : i.enabled ? t('startup.status.on') : t('startup.status.off')}" aria-label="${t('startup.runAtStartup', {name: i.name})}">` : html`<span class="faint" style="font-size:12px;white-space:nowrap">${t(i.empty ? 'startup.doesNothing' : 'startup.once')}</span>`}</td>
               <td class="actions-cell"><div class="row-actions row" style="gap:2px;justify-content:flex-end">
+                ${isMac ? html`<button class="icon-btn sm" data-action="details" data-id="${i.id}" title="${t('startup.details')}">${ic('info', 15)}</button>` : ''}
                 ${i.file && i.exists ? html`<button class="icon-btn sm" data-action="reveal" data-id="${i.id}" title="${t('startup.showFile')}">${ic('folderOpen', 15)}</button>` : ''}
                 ${i.type !== 'service' ? html`<button class="icon-btn sm" data-action="remove" data-id="${i.id}" title="${t('startup.deleteEntry')}">${ic('trash', 15)}</button>` : ''}
               </div></td>
@@ -134,6 +166,22 @@ export default definePage({
       finally { s.busy.delete(item.id); notify(); this.update(); }
     },
     reveal(el) { const i = st.items.find(x => x.id === el.dataset.id); api('shell.reveal', {path: i.type === 'folder' ? i.location : i.file}); },
+    // Everything Aster knows about a Mac item, with the technical names for people who want them.
+    async details(el) {
+      const i = st.items.find(x => x.id === el.dataset.id);
+      const rows = [
+        ['startup.d.what', i.what || (i.empty ? t('startup.emptyTip') : null)],
+        ['startup.d.partOf', i.belongsTo],
+        ['startup.d.publisher', i.publisher ? (i.verified ? t('startup.d.verified', {name: i.publisher}) : i.publisher) : t('startup.d.unverified')],
+        ['startup.d.when', i.empty ? null : whenText(i)],
+        ['startup.d.status', !i.exists && i.file ? t(i.opens ? 'startup.status.appMissing' : 'startup.status.missing') : i.empty ? null : t(i.enabled ? 'startup.status.on' : 'startup.status.off')],
+        ['startup.d.program', i.file],
+        ['startup.d.command', i.command && i.command !== i.file ? i.command : null],
+        ['startup.d.definition', i.type === 'login' ? null : i.location],
+        ['startup.d.label', i.label]
+      ].filter(([, v]) => v);
+      await modal({title: i.name, icon: 'info', wide: true, cancel: null, confirm: t('common.close'), body: html`<dl class="facts selectable">${rows.map(([k, v]) => html`<dt>${t(k)}</dt><dd class="${['startup.d.program', 'startup.d.command', 'startup.d.definition', 'startup.d.label'].includes(k) ? 'mono' : ''}">${v}</dd>`)}</dl>`});
+    },
     async remove(el) {
       const i = st.items.find(x => x.id === el.dataset.id);
       const {ok} = await modal({title: t('startup.removeTitle', {name: i.name}), icon: 'trash', danger: true, confirm: t('common.delete'), body: t(isMac ? (i.type === 'login' ? 'startup.removeLogin' : 'startup.removeAgent') : i.type === 'folder' ? 'startup.removeFolder' : i.type === 'task' ? 'startup.removeTask' : 'startup.removeRegistry')});
