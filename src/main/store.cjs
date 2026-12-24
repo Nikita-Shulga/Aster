@@ -6,6 +6,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const {run, sys32} = require('./ps.cjs');
 const {t, tIn, td, isLanguage} = require('./i18n.cjs');
+const {cleanState} = require('./window-state.cjs');
 const en = require('./locales/en.cjs');
 
 function readJson(file, fallback) {
@@ -29,7 +30,8 @@ const DEFAULT_SETTINGS = {
   duplicateMinKB: 1024,
   sidebarCollapsed: false,
   seenVersion: null,          // last version whose What's new page was opened
-  autoClean: null             // {enabled, frequency: 'daily' | 'weekly', notify}; set through schedule.cjs
+  autoClean: null,            // {enabled, frequency: 'daily' | 'weekly', notify, file}; set through schedule.cjs
+  windowState: null           // {x, y, width, height, maximized}: where the window was when it was closed
 };
 
 class Store {
@@ -53,7 +55,8 @@ class Store {
       else if (k === 'theme') next[k] = ['system', 'light', 'dark'].includes(v) ? v : 'system';
       else if (k === 'language') next[k] = isLanguage(v) ? v : 'en';
       else if (k === 'seenVersion') next[k] = typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? v : null;
-      else if (k === 'autoClean') next[k] = v && typeof v === 'object' ? {enabled: v.enabled === true, frequency: v.frequency === 'daily' ? 'daily' : 'weekly', notify: v.notify !== false} : null;
+      else if (k === 'autoClean') next[k] = v && typeof v === 'object' ? {enabled: v.enabled === true, frequency: v.frequency === 'daily' ? 'daily' : 'weekly', notify: v.notify !== false, ...(typeof v.file === 'string' && v.file ? {file: v.file.slice(0, 1024)} : {})} : null;
+      else if (k === 'windowState') next[k] = cleanState(v);
       else if (typeof DEFAULT_SETTINGS[k] === 'boolean') next[k] = v === true;
       else if (typeof DEFAULT_SETTINGS[k] === 'number') next[k] = Number.isFinite(+v) && +v > 0 ? +v : DEFAULT_SETTINGS[k];
       else next[k] = v;

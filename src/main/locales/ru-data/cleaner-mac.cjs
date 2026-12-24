@@ -170,6 +170,15 @@ module.exports = {
   'Reinstalling a package downloads it again.': 'При переустановке пакет загрузится заново.',
   'Safe to clean (same as “brew cleanup”).': 'Очищать безопасно (то же, что «brew cleanup»).',
   // Made with a template literal: `${name} package cache`.
+  // Rust, Python (uv) and Bun package caches; AI models
+  'Cargo (Rust) package cache': 'Кэш пакетов Cargo (Rust)',
+  'uv (Python) package cache': 'Кэш пакетов uv (Python)',
+  'Bun package cache': 'Кэш пакетов Bun',
+  'AI models': 'Модели ИИ',
+  'Downloaded models and datasets': 'Скачанные модели и наборы данных',
+  'AI models and datasets that Python tools downloaded from Hugging Face. One model is often several gigabytes.': 'Модели ИИ и наборы данных, которые программы на Python скачали с Hugging Face. Одна модель часто занимает несколько гигабайт.',
+  'A tool downloads a model again the next time it needs it. Models you trained and saved in your own folders are not touched.': 'Программа скачает модель заново, когда она понадобится. Модели, которые вы обучили и сохранили в своих папках, не затрагиваются.',
+  'Clean it when you no longer use these models, or need the space.': 'Очищайте, если эти модели больше не нужны или не хватает места.',
   'CocoaPods package cache': 'Кэш пакетов CocoaPods',
   'Gradle package cache': 'Кэш пакетов Gradle',
   'Packages a developer tool downloaded, kept so future installs don’t download them again.':

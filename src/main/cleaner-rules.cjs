@@ -18,6 +18,7 @@ const os = require('node:os');
 const smart = require('./smart.cjs');
 
 const env = k => process.env[k] || '';
+const HOME = os.homedir();
 const LOCAL = env('LOCALAPPDATA') || path.join(os.homedir(), 'AppData', 'Local');
 const ROAMING = env('APPDATA') || path.join(os.homedir(), 'AppData', 'Roaming');
 const LOCALLOW = path.join(path.dirname(LOCAL), 'LocalLow');
@@ -296,12 +297,25 @@ const APPS = [
     ifDeleted: 'Changes that were not uploaded yet could be lost.',
     advice: 'Only clean when all your Office documents show as saved/synced.'
   }),
-  ...[['npm', 'npm', path.join(LOCAL, 'npm-cache')], ['pip', 'pip (Python)', path.join(LOCAL, 'pip', 'Cache')], ['yarn', 'Yarn', path.join(LOCAL, 'Yarn', 'Cache')], ['nuget', 'NuGet (.NET)', path.join(LOCAL, 'NuGet', 'v3-cache')]].map(([id, name, dir]) => appRule(id, name, [], () => [{dir, recursive: true, label: `${name} package cache`}], {
-    installed: () => exists(dir), defaultOn: false, verdict: 'review',
+  ...[['npm', 'npm', path.join(LOCAL, 'npm-cache')], ['pip', 'pip (Python)', path.join(LOCAL, 'pip', 'Cache')], ['yarn', 'Yarn', path.join(LOCAL, 'Yarn', 'Cache')], ['nuget', 'NuGet (.NET)', path.join(LOCAL, 'NuGet', 'v3-cache')],
+    ['cargo', 'Cargo (Rust)', path.join(HOME, '.cargo', 'registry', 'cache'), path.join(HOME, '.cargo', 'registry', 'src')], ['uv', 'uv (Python)', path.join(LOCAL, 'uv', 'cache')], ['bun', 'Bun', path.join(HOME, '.bun', 'install', 'cache')]].map(([id, name, ...dirs]) => appRule(id, name, [], () => dirs.map(dir => ({dir, recursive: true, label: `${name} package cache`})), {
+    installed: () => dirs.some(exists), defaultOn: false, verdict: 'review',
     contains: 'Software packages a developer tool downloaded, kept so future installs do not download them again.',
     ifDeleted: 'The next project install downloads these packages again (slower, uses internet). Your projects are not affected.',
     advice: 'For developers: clean when you need space. Not needed otherwise.'
-  }))
+  })),
+  appRule('gobuild', 'Go', [], () => [{dir: path.join(LOCAL, 'go-build'), recursive: true, label: 'Go build cache'}], {
+    installed: () => exists(path.join(LOCAL, 'go-build')), name: 'Build cache', defaultOn: false,
+    contains: 'Compiled packages and test results that Go keeps to build faster.',
+    ifDeleted: 'The next build of each Go project takes longer once. Your code is not affected.',
+    advice: 'Safe to clean (same as “go clean -cache”).'
+  }),
+  appRule('huggingface', 'Hugging Face', [], () => [{dir: path.join(HOME, '.cache', 'huggingface', 'hub'), recursive: true, label: 'Downloaded models and datasets'}], {
+    installed: () => exists(path.join(HOME, '.cache', 'huggingface', 'hub')), name: 'AI models', verdict: 'review', defaultOn: false,
+    contains: 'AI models and datasets that Python tools downloaded from Hugging Face. One model is often several gigabytes.',
+    ifDeleted: 'A tool downloads a model again the next time it needs it. Models you trained and saved in your own folders are not touched.',
+    advice: 'Clean it when you no longer use these models, or need the space.'
+  })
 ];
 
 // Squirrel apps (Discord, Slack, GitHub Desktop, Postman…): an Update.exe next to app-<version> folders.

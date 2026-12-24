@@ -77,6 +77,9 @@ module.exports = {
 
   // ---------- macOS application menu ----------
   'menu.about': 'About {name}',
+  'menu.settings': 'Settings…',
+  'menu.checkUpdates': 'Check for Updates…',
+  'menu.search': 'Search Aster…',
   'menu.services': 'Services',
   'menu.hide': 'Hide {name}',
   'menu.hideOthers': 'Hide Others',
@@ -157,7 +160,7 @@ module.exports = {
   'tools.msinfo': 'System Information',
 
   // ---------- mac ----------
-  'mac.snapshotsRemoved': {one: 'Removed up to {count} local snapshot', other: 'Removed up to {count} local snapshots'},
+  'mac.snapshotsRemoved': {one: 'Removed {count} local snapshot', other: 'Removed {count} local snapshots'},
   'activity.deletedFiles': {one: 'Deleted {count} chosen file', other: 'Deleted {count} chosen files'},
   'disk.notEmptyAnymore': 'This folder is not empty anymore.',
   'activity.emptyFolders': {one: 'Removed {count} empty folder', other: 'Removed {count} empty folders'},

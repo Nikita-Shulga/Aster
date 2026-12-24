@@ -32,7 +32,7 @@ function categoriesCard() {
     <div class="card-head"><h3 class="grow">${t('registry.scanFor')}</h3><span class="faint" style="font-size:12px">${r.selected.size}/${r.categories.length}</span></div>
     <div class="rules-scroll" style="padding:8px">
       ${r.categories.map(cat => html`<label class="rule" style="align-items:flex-start;padding:7px 8px" title="${cat.description}">
-        ${checkbox(`data-change="cat" data-id="${cat.id}" style="margin-top:2px"`, r.selected.has(cat.id))}
+        ${checkbox(html`data-change="cat" data-id="${cat.id}" style="margin-top:2px"`, r.selected.has(cat.id))}
         <span class="grow"><span style="color:var(--text);font-weight:500">${cat.name}</span> <span class="vdot ${cat.verdict === 'safe' ? 'green' : 'amber'}" style="display:inline-block;margin-left:2px;vertical-align:1px" title="${cat.verdict === 'safe' ? SAFE() : OPTIONAL()}"></span><br><span class="faint" style="font-size:12px">${cat.description}</span></span>
       </label>`)}
     </div>
@@ -80,14 +80,14 @@ function issuesView() {
         return html`<div class="issue-group ${isOpen ? 'open' : ''}">
           <div class="issue-group-head" data-action="toggleGroup" data-id="${cat.id}">
             ${ic('chevronRight', 14, 'chev')}
-            ${checkbox(`data-change="checkGroup" data-id="${cat.id}" ${usable.length ? '' : 'disabled'}`, usable.length && on === usable.length, on > 0 && on < usable.length)}
+            ${checkbox(html`data-change="checkGroup" data-id="${cat.id}" ${usable.length ? '' : 'disabled'}`, usable.length && on === usable.length, on > 0 && on < usable.length)}
             <div class="grow"><div style="font-weight:500">${cat.name}</div><div class="faint" style="font-size:12px">${cat.description}</div></div>
             ${cat.verdict === 'safe' ? html`<span class="badge green">${ic('check', 12)} ${SAFE()}</span>` : html`<span class="badge amber">${ic('info', 12)} ${OPTIONAL()}</span>`}
             <span class="badge">${num(list.length)}</span>
           </div>
           ${isOpen ? html`<div style="padding:0 20px 10px 52px">${explain({...cat, verdict: cat.verdict === 'safe' ? 'safe' : 'review', advice: cat.advice})}</div><div class="issue-items selectable">
             ${shown.map(i => html`<label class="issue" title="${i.path}${i.value != null ? '\n' + i.value : ''}">
-              ${checkbox(`data-change="checkIssue" data-id="${i.id}" ${locked(i) ? 'disabled' : ''}`, !locked(i) && r.checked.has(i.id))}
+              ${checkbox(html`data-change="checkIssue" data-id="${i.id}" ${locked(i) ? 'disabled' : ''}`, !locked(i) && r.checked.has(i.id))}
               <div class="truncate"><span style="font-weight:500">${i.title}</span>${i.target ? html`<div class="faint truncate" style="font-size:11.5px">${t('registry.missing', {target: i.target})}</div>` : ''}</div>
               <div class="path truncate">${i.path}${i.value != null ? ` → ${i.value}` : ''}${isMac && i.size ? html` · <strong>${bytes(i.size)}</strong>` : ''}</div>
             </label>`)}

@@ -4,31 +4,45 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const {t} = require('./i18n.cjs');
+const {diskSize} = require('./filesize.cjs');
 
 class Disk {
-  constructor({store, trash, cache = null}) { this.store = store; this.trash = trash; this.cache = cache; this.worker = null; this.analysis = null; this.summary = null; this.dupes = null; this.saveTimer = null; }
+  constructor({store, trash, cache = null}) { this.store = store; this.trash = trash; this.cache = cache; this.stop = null; this.analysis = null; this.summary = null; this.dupes = null; this.saveTimer = null; }
 
+  // One scan at a time: starting another one cancels the first. A cancelled scan always ends with "Cancelled", so the
+  // page that started it never waits forever.
   run(data, onProgress) {
     this.cancel();
     return new Promise((resolve, reject) => {
       const w = new Worker(path.join(__dirname, 'disk-worker.cjs'), {workerData: data});
-      this.worker = w;
+      const cancelled = () => Object.assign(new Error('Cancelled'), {cancelled: true});
+      let settled = false;
+      const finish = (settle, value) => {
+        if (settled) return;
+        settled = true;
+        if (this.stop === stop) this.stop = null;
+        settle(value);
+        w.terminate();
+      };
+      const stop = () => finish(reject, cancelled());
+      this.stop = stop;
       w.on('message', m => {
+        if (settled) return;
         if (m.type === 'progress') onProgress?.(m);
-        else if (m.type === 'done') { this.worker = null; resolve(m.result); w.terminate(); }
-        else if (m.type === 'error') { this.worker = null; reject(new Error(m.message)); w.terminate(); }
+        else if (m.type === 'done') finish(resolve, m.result);
+        else if (m.type === 'error') finish(reject, new Error(m.message));
       });
-      w.on('error', e => { this.worker = null; reject(e); });
-      w.on('exit', code => { if (this.worker === w) { this.worker = null; reject(Object.assign(new Error('Cancelled'), {cancelled: true})); } });
+      w.on('error', e => finish(reject, e));
+      w.on('exit', stop);
     });
   }
 
-  cancel() { if (this.worker) { const w = this.worker; this.worker = null; w.terminate(); } return {ok: true}; }
+  cancel() { this.stop?.(); return {ok: true}; }
 
   async analyze({root, onProgress}) {
     const r = await this.run({mode: 'analyze', root: checkRoot(root)}, onProgress);
     this.analysis = {root: path.resolve(root), ...r};
-    this.summary = {root: this.analysis.root, size: r.tree.s, files: r.files, errors: r.errors, top: r.top, types: r.types, at: new Date().toISOString()};
+    this.summary = {root: this.analysis.root, size: r.tree.s, files: r.files, errors: r.errors, top: r.top, types: r.types, logical: r.logical, at: new Date().toISOString()};
     this.persist(0);
     return this.summary;
   }
@@ -64,6 +78,9 @@ class Disk {
     return node;
   }
 
+  // Sizes in lists and totals follow the same rule as the analysis itself (see filesize.cjs).
+  sizeOf(st) { return diskSize(st, !!this.summary?.logical); }
+
   async children({path: p}) {
     const node = this.node(p);
     if (!node) throw new Error(t('disk.analyzeAgain'));
@@ -74,7 +91,7 @@ class Disk {
       const entries = await fsp.readdir(dir, {withFileTypes: true});
       for (const e of entries) {
         if (!e.isFile()) continue;
-        try { const st = await fsp.lstat(path.join(dir, e.name)); files.push({name: e.name, path: path.join(dir, e.name), size: st.size, mtime: st.mtimeMs, dir: false}); } catch {}
+        try { const st = await fsp.lstat(path.join(dir, e.name)); files.push({name: e.name, path: path.join(dir, e.name), size: this.sizeOf(st), mtime: st.mtimeMs, dir: false}); } catch {}
       }
     } catch {}
     files.sort((a, b) => b.size - a.size);
@@ -126,7 +143,7 @@ class Disk {
         const stay = guard && await guard(p);
         if (stay) throw new Error(stay);
         const st = await fsp.lstat(p);
-        const size = st.isDirectory() ? (this.node(p)?.s || 0) : st.size;
+        const size = st.isDirectory() ? (this.node(p)?.s || 0) : this.sizeOf(st);
         await this.trash(p);
         done.push(p); bytes += size;
         this.subtract(p, size);
@@ -149,13 +166,13 @@ class Disk {
     const root = this.analysis.root.replace(/[\\/]+$/, '');
     while (cur.length > root.length && path.dirname(cur) !== cur) { parts.unshift(cur); cur = path.dirname(cur); }
     let node = this.analysis.tree;
-    node.s -= size;
+    node.s = Math.max(0, node.s - size);
     for (const full of parts) {
       const name = path.basename(full);
       const child = node.c?.find(c => c.n.toLowerCase() === name.toLowerCase());
       if (!child) break;
       if (full.toLowerCase() === path.resolve(p).toLowerCase()) { node.c = node.c.filter(c => c !== child); break; }
-      child.s -= size; node = child;
+      child.s = Math.max(0, child.s - size); node = child;
     }
   }
 }

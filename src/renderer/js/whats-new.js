@@ -2,6 +2,20 @@
 // tests check that every version there is here too. os: 'win' / 'mac' marks a change for one platform only.
 export const RELEASES = [
   {
+    version: '2.12.0', date: '2026-12-25',
+    title: {en: 'Quick search, a tidier Overview and real sizes', ru: 'Быстрый поиск, новый «Обзор» и настоящие размеры'},
+    items: [
+      {en: 'Quick search: press Ctrl+K (⌘K on a Mac) to find any page, setting, tool or item to clean.', ru: 'Быстрый поиск: нажмите Ctrl+K (⌘K на Mac), чтобы найти любую страницу, настройку, инструмент или пункт очистки.'},
+      {en: 'Overview has a new layout without gaps and warns you when a drive is nearly full.', ru: '«Обзор» стал компактнее, без пустых мест, и предупреждает, когда диск почти заполнен.'},
+      {en: 'Disk analyzer and Duplicates count the space files really take: online-only cloud files and half-empty virtual disks no longer inflate the numbers.', ru: 'Анализатор диска и «Дубликаты» считают место, которое файлы занимают на самом деле: облачные файлы и полупустые виртуальные диски больше не завышают размер.'},
+      {en: 'The window opens where you left it, and long scans show their progress on the taskbar or Dock icon.', ru: 'Окно открывается там, где вы его оставили, а ход долгих проверок виден на значке в панели задач или в Dock.'},
+      {en: 'Cleaner knows more developer caches: Cargo, uv, Bun and models from Hugging Face. They are off until you choose them.', ru: '«Очистка» знает больше кэшей для разработчиков: Cargo, uv, Bun и модели Hugging Face. Они выключены, пока вы их не выберете.'},
+      {en: 'Cancel now stops a disk scan at once, and automatic cleaning no longer interrupts the app you are using.', ru: 'Кнопка «Отмена» сразу останавливает анализ диска, а автоматическая очистка больше не отвлекает от программы, в которой вы работаете.'},
+      {os: 'win', en: 'Cleaning the Recycle Bin of one drive leaves the other drives alone, and automatic cleaning keeps working after a portable update.', ru: 'Очистка Корзины на одном диске не затрагивает другие, а автоматическая очистка работает и после обновления портативной версии.'},
+      {os: 'mac', en: 'Settings, Check for Updates and Search are in the menu bar; the “Open With” repair is adapted to macOS 27; hidden system volumes are no longer listed.', ru: 'Настройки, проверка обновлений и поиск есть в строке меню; исправление меню «Открыть в программе» приспособлено к macOS 27; скрытые системные тома больше не показываются.'}
+    ]
+  },
+  {
     version: '2.11.0', date: '2026-12-04',
     title: {en: 'Real names for Mac apps and background items', ru: 'Понятные названия приложений и фоновых процессов на Mac'},
     items: [

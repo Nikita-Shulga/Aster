@@ -34,7 +34,7 @@ function appsList(r) {
     ${bar}
     <label class="list-row sd-all">${checkbox('data-change="sdAll"', picked && picked === shown.length, picked > 0 && picked < shown.length)}<span class="grow muted">${t('search.selectAll', {count: shown.length})}</span></label>
     ${shown.map(a => html`<label class="list-row sd-app">
-      ${checkbox(`data-change="sdPick" data-id="${a.id}"`, sd.sel.has(a.id))}
+      ${checkbox(html`data-change="sdPick" data-id="${a.id}"`, sd.sel.has(a.id))}
       ${avatar(a.name, a.icon, 28)}
       <div class="grow"><div class="sd-t">${a.name}
         ${a.older ? html`<span class="badge" title="${t('search.olderHint')}">${t('search.older')}</span>` : ''}

@@ -38,8 +38,22 @@ class Schedule {
   async set({enabled, frequency, notify}) {
     const next = {enabled: enabled === true, frequency: FREQUENCIES.includes(frequency) ? frequency : 'weekly', notify: notify !== false};
     if (next.enabled) await this.install(next.frequency); else await this.remove();
-    this.store.updateSettings({autoClean: next});
+    this.store.updateSettings({autoClean: {...next, file: next.enabled ? command(this.app).file : null}});
     return this.get();
+  }
+
+  // The task starts Aster by its path. A portable update has a new file name and an app can be moved, so the task is
+  // written again when the path has changed; without this automatic cleaning would silently stop.
+  async refresh() {
+    const s = this.store.getSettings().autoClean;
+    if (!s?.enabled || !this.app.isPackaged) return false;
+    const {file} = command(this.app);
+    // macOS runs a freshly downloaded app from a temporary read-only copy; that path must not be stored.
+    if (/\/AppTranslocation\//.test(file)) return false;
+    if (s.file === file && this.installed()) return false;
+    await this.install(FREQUENCIES.includes(s.frequency) ? s.frequency : 'weekly');
+    this.store.updateSettings({autoClean: {...s, file}});
+    return true;
   }
 
   async install(frequency) {

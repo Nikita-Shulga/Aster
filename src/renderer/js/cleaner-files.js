@@ -88,7 +88,7 @@ export function filesPanel(r, rule) {
         <select data-change="fbLoc" data-id="${r.id}" aria-label="${t('cleaner.fb.location')}"><option value="all">${t('filters.all')}</option>${locs.map(l => html`<option value="${l}" ${s.loc === l ? 'selected' : ''}>${r.locations.find(x => x.path === l)?.label || l}</option>`)}</select></label>` : ''}
     </div>
     <div class="fb-head">
-      <label class="row grow" style="gap:10px;cursor:pointer;min-width:0">${checkbox(`data-change="fbAll" data-id="${r.id}" ${list.length ? '' : 'disabled'}`, allOn, someOn && !allOn)}
+      <label class="row grow" style="gap:10px;cursor:pointer;min-width:0">${checkbox(html`data-change="fbAll" data-id="${r.id}" ${list.length ? '' : 'disabled'}`, allOn, someOn && !allOn)}
         <span class="truncate">${pickedFiles.length ? html`<strong>${t('cleaner.fb.selected', {count: pickedFiles.length})}</strong> · ${bytes(pickedBytes)}` : th('cleaner.fb.count', {count: list.length, size: bytes(list.reduce((n, f) => n + f.size, 0))})}</span></label>
       ${pickedFiles.length ? html`
       <button class="btn btn-ghost btn-sm" data-action="fbClear" data-id="${r.id}">${t('cleaner.fb.clear')}</button>
@@ -97,7 +97,7 @@ export function filesPanel(r, rule) {
       ` : ''}
     </div>
     ${page.length ? page.map(f => html`<label class="fb-row">
-      ${checkbox(`data-change="fbPick" data-id="${r.id}" data-path="${f.path}"`, s.sel.has(f.path))}
+      ${checkbox(html`data-change="fbPick" data-id="${r.id}" data-path="${f.path}"`, s.sel.has(f.path))}
       <div class="grow fb-name"><div class="truncate" title="${f.path}">${baseName(f.path)}</div>${f.note ? html`<div class="truncate fb-note" title="${f.note}">${f.note}</div>` : ''}<div class="truncate fb-dir">${dirName(f.path)}</div></div>
       <span class="faint fb-date">${date(f.mtime)}</span>
       <span class="num fb-size">${bytes(f.size)}</span>

@@ -1,5 +1,5 @@
 'use strict';
-const {app, BrowserWindow, ipcMain, dialog, shell, nativeImage, nativeTheme, session, Menu} = require('electron');
+const {app, BrowserWindow, ipcMain, dialog, shell, nativeImage, nativeTheme, session, Menu, screen} = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const {powershell} = require('./ps.cjs');
@@ -9,6 +9,8 @@ const {Disk} = require('./disk.cjs');
 const {Updater} = require('./updater.cjs');
 const {ScanCache, pruneDuplicates} = require('./scans.cjs');
 const {Schedule, runAutoClean} = require('./schedule.cjs');
+const {TaskProgress} = require('./progress.cjs');
+const {windowBounds, MIN} = require('./window-state.cjs');
 const i18n = require('./i18n.cjs');
 const {t, tdLabel, tError} = i18n;
 
@@ -114,24 +116,28 @@ async function getIcon(file) {
 
 const trash = p => shell.trashItem(path.resolve(p));
 
-function send(channel, payload) { if (win && !win.isDestroyed()) win.webContents.send('aster:event', {channel, ...payload}); }
+const taskProgress = new TaskProgress(() => win);
+function send(channel, payload) {
+  if (win && !win.isDestroyed()) win.webContents.send('aster:event', {channel, ...payload});
+  taskProgress.event(channel, payload || {});
+}
 
 function overlayColors(theme) {
   const dark = theme === 'dark' || (theme === 'system' && nativeTheme.shouldUseDarkColors);
   return dark ? {color: '#121215', symbolColor: '#e8e8ed', height: 44} : {color: '#f7f7f9', symbolColor: '#1d1d22', height: 44};
 }
 
-// macOS needs an application menu for Quit, Copy/Paste and window shortcuts. Electron names the standard
-// items in English, so in other languages the same items are listed with translated labels.
+// macOS needs an application menu for Quit, Copy/Paste and window shortcuts. Electron names the standard items in
+// English, so they are listed with our own labels, in the interface language.
 function appMenu() {
   if (!isMac) return null;
-  if (i18n.getLanguage() === 'en') return Menu.buildFromTemplate([{role: 'appMenu'}, {role: 'editMenu'}, {role: 'viewMenu', submenu: [{role: 'resetZoom'}, {role: 'zoomIn'}, {role: 'zoomOut'}, {type: 'separator'}, {role: 'togglefullscreen'}]}, {role: 'windowMenu'}]);
   const name = app.name, sep = {type: 'separator'};
   const item = (role, key, vars) => ({role, label: t(key, vars)});
+  const go = (key, accelerator, payload) => ({label: t(key), accelerator, click: () => { if (win) { win.show(); send('command', payload); } }});
   return Menu.buildFromTemplate([
-    {label: name, submenu: [item('about', 'menu.about', {name}), sep, item('services', 'menu.services'), sep, item('hide', 'menu.hide', {name}), item('hideOthers', 'menu.hideOthers'), item('unhide', 'menu.showAll'), sep, item('quit', 'menu.quit', {name})]},
+    {label: name, submenu: [item('about', 'menu.about', {name}), go('menu.checkUpdates', undefined, {page: 'settings', run: 'checkUpdate'}), sep, go('menu.settings', 'Cmd+,', {page: 'settings'}), sep, item('services', 'menu.services'), sep, item('hide', 'menu.hide', {name}), item('hideOthers', 'menu.hideOthers'), item('unhide', 'menu.showAll'), sep, item('quit', 'menu.quit', {name})]},
     {label: t('menu.edit'), submenu: [item('undo', 'menu.undo'), item('redo', 'menu.redo'), sep, item('cut', 'menu.cut'), item('copy', 'menu.copy'), item('paste', 'menu.paste'), item('pasteAndMatchStyle', 'menu.pasteAndMatchStyle'), item('delete', 'menu.delete'), item('selectAll', 'menu.selectAll')]},
-    {label: t('menu.view'), submenu: [item('resetZoom', 'menu.resetZoom'), item('zoomIn', 'menu.zoomIn'), item('zoomOut', 'menu.zoomOut'), sep, item('togglefullscreen', 'menu.fullScreen')]},
+    {label: t('menu.view'), submenu: [go('menu.search', 'Cmd+K', {palette: true}), sep, item('resetZoom', 'menu.resetZoom'), item('zoomIn', 'menu.zoomIn'), item('zoomOut', 'menu.zoomOut'), sep, item('togglefullscreen', 'menu.fullScreen')]},
     {role: 'windowMenu', label: t('menu.window'), submenu: [item('minimize', 'menu.minimize'), item('zoom', 'menu.zoom'), sep, item('front', 'menu.front')]}
   ]);
 }
@@ -142,29 +148,41 @@ const relabel = analysis => ({...analysis, results: (analysis?.results || []).ma
 
 // Scheduled cleaning: no window, no single-instance lock (if Aster is open, the run is skipped so it never cleans
 // behind your back while you look at results). Cleans, logs to History, optionally notifies, quits.
+// If you open Aster while it runs, it stops cleaning and opens the normal window instead.
 async function autoCleanMain() {
   if (!app.requestSingleInstanceLock()) { app.quit(); return; }
+  const started = Date.now();
+  let cleaner = null, opened = false;
+  const open = () => { opened = true; cleaner?.cancel(); };
+  app.on('second-instance', (_e, argv) => { if (!argv.includes('--auto-clean')) open(); });
+  // macOS: a click on the app. The first moments are ignored, so the scheduled start itself can never count as one.
+  app.on('activate', () => { if (Date.now() - started > 3000) open(); });
+  app.dock?.hide(); // nothing to show: no icon jumping in the Dock
   await app.whenReady();
   const store = new Store(app.getPath('userData'));
   i18n.setLanguage(store.getSettings().language);
-  const cleaner = new Cleaner({getSettings: () => store.getSettings(), getDrives: async () => (await system.info()).drives, trash});
+  cleaner = new Cleaner({getSettings: () => store.getSettings(), getDrives: async () => (await system.info()).drives, trash});
   try {
     const info = await system.info().catch(() => ({}));
     const fda = isMac ? require('./mac/sh.cjs').hasFullDiskAccess() : true;
-    const r = await runAutoClean({store, cleaner, admin: !!info.admin, fda});
+    const r = opened ? null : await runAutoClean({store, cleaner, admin: !!info.admin, fda});
     const {Notification} = require('electron');
-    if (r && r.freed > 0 && store.getSettings().autoClean?.notify !== false && Notification.isSupported()) {
+    if (!opened && r && r.freed > 0 && store.getSettings().autoClean?.notify !== false && Notification.isSupported()) {
       const bytes = n => { const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; } return `${n.toLocaleString(i18n.locale(), {maximumFractionDigits: i ? 1 : 0})} ${i18n.getLanguage() === 'ru' ? ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ'][i] : u[i]}`; };
       const n = new Notification({title: 'Aster', body: t('autoClean.notify', {size: bytes(r.freed)}), silent: true});
       n.show();
       await new Promise(res => setTimeout(res, 4000));
     }
-  } finally { app.quit(); }
+  } finally {
+    if (opened) app.relaunch({args: process.argv.slice(1).filter(a => a !== '--auto-clean'), ...(process.env.PORTABLE_EXECUTABLE_FILE ? {execPath: process.env.PORTABLE_EXECUTABLE_FILE} : {})});
+    app.quit();
+  }
 }
 
 async function main() {
   if (!(await acquireLock())) { app.quit(); return; }
-  app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+  // A scheduled cleaning that starts while Aster is open is skipped, without bringing the window to the front.
+  app.on('second-instance', (_e, argv) => { if (win && !argv.includes('--auto-clean')) { if (win.isMinimized()) win.restore(); win.focus(); } });
   await app.whenReady();
   const store = new Store(app.getPath('userData'));
   i18n.setLanguage(store.getSettings().language);
@@ -185,6 +203,7 @@ async function main() {
   const repair = new P.Repair({store, send: p => send('repair', p)});
   const schedule = new Schedule({app, store});
   const updater = new Updater({app, shell, store, onProgress: p => send('appUpdate', p)});
+  setTimeout(() => schedule.refresh().catch(() => {}), 8000); // the app may have moved, or updated under a new file name
   setTimeout(() => updater.cleanup(), 60000); // after an update, give the installer time to exit first
 
   const pick = async (options) => { const r = await dialog.showOpenDialog(win, options); return r.canceled ? null : r.filePaths; };
@@ -223,9 +242,10 @@ async function main() {
     'cleaner.analyze': a => cleaner.analyze({ids: a.ids, onProgress: p => send('cleaner', p)}),
     'cleaner.relabel': a => relabel(a?.analysis),
     'cleaner.clean': async a => {
-      const drives = Array.isArray(a.drives) ? a.drives.filter(d => typeof d === 'string' && d.length < 200 && (isMac || /^[A-Z]:$/.test(d))) : null;
-      const paths = Array.isArray(a.paths) ? a.paths.filter(p => typeof p === 'string' && path.isAbsolute(p)).slice(0, 50) : null;
-      const r = await cleaner.clean({ids: a.ids, closeApps: !!a.closeApps, drives: drives?.length ? drives : null, paths: paths?.length ? paths : null, onProgress: p => send('cleaner', p)});
+      const drives = Array.isArray(a.drives) ? a.drives.filter(d => typeof d === 'string' && d.length < 200 && (isMac || /^([A-Z]:|\\\\.+)$/.test(d))) : null;
+      const paths = Array.isArray(a.paths) ? a.paths.filter(p => typeof p === 'string' && path.isAbsolute(p)) : null;
+      // A limit that matches nothing cleans nothing; it never widens to "everywhere".
+      const r = await cleaner.clean({ids: a.ids, closeApps: !!a.closeApps, drives, paths, onProgress: p => send('cleaner', p)});
       if (r.deleted > 0 || r.freed > 0) store.log({kind: 'clean', key: 'activity.cleaned', vars: {count: r.deleted}, bytes: r.freed, count: r.deleted});
       return r;
     },
@@ -339,6 +359,7 @@ async function main() {
     'activity.stats': () => store.stats(),
     'backups.restore': a => store.restoreBackup(a.name),
     'backups.openFolder': () => shell.openPath(store.backupDir),
+    'app.openData': () => shell.openPath(app.getPath('userData')),
 
     'shell.reveal': a => { if (typeof a?.path === 'string' && path.isAbsolute(a.path)) shell.showItemInFolder(a.path); return {ok: true}; },
     'shell.openUrl': a => { if (/^https?:\/\//i.test(a?.url || '')) shell.openExternal(a.url); return {ok: true}; }
@@ -349,7 +370,7 @@ async function main() {
     const fn = api[method];
     if (!fn) throw new Error(`Unknown method ${method}`);
     if (process.env.ASTER_SELFTEST) console.log('[api]', method);
-    try { return await fn(args || {}); }
+    try { return await taskProgress.track(method, () => fn(args || {})); }
     catch (e) { throw new Error(tError(e?.message) || t('error.failed')); }
   });
 
@@ -358,8 +379,9 @@ async function main() {
 
   nativeTheme.themeSource = store.getSettings().theme;
   const theme = store.getSettings().theme;
+  const last = store.getSettings().windowState;
   win = new BrowserWindow({
-    width: 1320, height: 860, minWidth: 980, minHeight: 640, show: false,
+    ...windowBounds(last, [screen.getPrimaryDisplay(), ...screen.getAllDisplays()]), minWidth: MIN.width, minHeight: MIN.height, show: false,
     title: 'Aster',
     icon: path.join(__dirname, '..', '..', 'assets', 'icon.png'),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#121215' : '#f7f7f9',
@@ -368,7 +390,8 @@ async function main() {
   });
   win.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
   win.webContents.on('will-navigate', e => e.preventDefault());
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => { if (last?.maximized) win.maximize(); win.show(); });
+  win.on('close', () => { try { store.updateSettings({windowState: {...win.getNormalBounds(), maximized: win.isMaximized()}}); } catch {} });
   nativeTheme.on('updated', () => win?.setTitleBarOverlay?.(overlayColors(store.getSettings().theme)));
   win.on('closed', () => { win = null; disk.cancel(); cleaner.cancel(); });
   await win.loadFile(RENDERER);

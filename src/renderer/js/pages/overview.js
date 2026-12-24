@@ -1,7 +1,8 @@
 import {html, str, ic, api, app, isMac, bytes, num, duration, ring, bar, pct, modal, toast, ago, fail, t, th} from '../lib.js';
 import {definePage} from '../page.js';
-import {shared, notify, analyzeCleaner, scanRegistry, checkUpdates, loadRules, cleanableBytes, fixableCount, persistCleaner} from '../state.js';
+import {shared, notify, analyzeCleaner, scanRegistry, checkUpdates, cleanableBytes, fixableCount, persistCleaner} from '../state.js';
 import {pendingRecommended} from './optimize.js';
+import disk from './disk.js';
 
 const s = {phase: 'idle', steps: {}, fixed: null, live: null, activity: null, stats: null, health: null, healthError: false};
 // Smart Scan steps; labels are looked up when drawn so they follow the interface language.
@@ -11,7 +12,8 @@ const STEP_LABEL = {junk: 'overview.step.junk', registry: isMac ? 'overview.step
 function greeting() {
   const h = new Date().getHours();
   const hello = t(h < 5 ? 'overview.greeting.night' : h < 12 ? 'overview.greeting.morning' : h < 18 ? 'overview.greeting.afternoon' : 'overview.greeting.evening');
-  return app.system?.user ? t('overview.greeting.named', {greeting: hello, name: `${app.system.user.charAt(0).toUpperCase()}${app.system.user.slice(1)}`}) : hello;
+  const name = app.system?.firstName || app.system?.user;
+  return name ? t('overview.greeting.named', {greeting: hello, name: `${name.charAt(0).toUpperCase()}${name.slice(1)}`}) : hello;
 }
 
 const junkBytes = cleanableBytes;
@@ -25,7 +27,6 @@ async function smartScan(page) {
   s.steps = Object.fromEntries(STEPS.map(k => [k, 'running']));
   page.update();
   const step = (k, p) => p.then(() => { s.steps[k] = 'done'; }, e => { s.steps[k] = 'error'; console.warn(k, e); }).finally(() => page.update());
-  await loadRules();
   await Promise.all([
     step('junk', analyzeCleaner()),
     step('registry', scanRegistry()),
@@ -117,8 +118,8 @@ function systemCard() {
     <div class="card-head"><h3 class="grow">${t(isMac ? 'overview.sys.thisMac' : 'overview.sys.thisPc')}</h3><span class="sub truncate" style="max-width:180px">${sys.hostname}</span></div>
     <div style="padding:4px 20px 8px">
       <div class="spec"><span class="k">${t('overview.sys.system')}</span><span class="v truncate">${sys.os}</span></div>
-      <div class="spec"><span class="k">${t('overview.sys.version')}</span><span class="v truncate">${sys.osVersion}</span></div>
-      ${sys.model ? html`<div class="spec"><span class="k">${t('overview.sys.device')}</span><span class="v truncate">${sys.model}</span></div>` : ''}
+      <div class="spec"><span class="k">${t('overview.sys.version')}</span><span class="v truncate" title="${sys.osVersion}">${sys.osVersion}</span></div>
+      ${sys.model ? html`<div class="spec"><span class="k">${t('overview.sys.device')}</span><span class="v truncate" title="${sys.model}">${sys.model}</span></div>` : ''}
       <div class="spec"><span class="k">${t('overview.sys.processor')}</span><span class="v truncate" title="${sys.cpu}">${sys.cpu}</span></div>
       ${sys.gpu?.length ? html`<div class="spec"><span class="k">${t('overview.sys.graphics')}</span><span class="v truncate" title="${sys.gpu.join(', ')}">${sys.gpu[0]}</span></div>` : ''}
       <div class="spec"><span class="k">${t('overview.sys.memory')}</span><span class="v">${bytes(sys.memory.total, 0)}</span></div>
@@ -134,7 +135,7 @@ function liveCard() {
   if (!l) return html`<div class="card card-pad"><div class="skeleton" style="height:180px"></div></div>`;
   const memUsed = pct(l.memory.total - l.memory.free, l.memory.total);
   const tone = v => v > 90 ? 'red' : v > 75 ? 'amber' : 'accent';
-  return html`<div class="card">
+  return html`<div class="card" data-live>
     <div class="card-head"><h3 class="grow">${t('overview.live.title')}</h3><span class="dot green"></span></div>
     <div class="card-pad row" style="justify-content:space-around;gap:16px;padding:22px 16px">
       <div class="stack" style="align-items:center;gap:10px">${ring(l.cpuLoad, {size: 104, stroke: 9, label: `${l.cpuLoad}%`, sub: t('overview.live.cpu'), tone: tone(l.cpuLoad)})}<span class="faint" style="font-size:12px">${sys ? t('overview.live.threads', {count: sys.cores}) : ''}</span></div>
@@ -150,9 +151,16 @@ function storageCard() {
     <div class="card-head"><h3 class="grow">${t('overview.storage.title')}</h3><button class="btn btn-ghost btn-sm" data-action="go" data-page="disk">${t('overview.storage.analyze')}</button></div>
     <div style="padding:2px 20px 8px">${drives.map(d => {
       const used = pct(d.total - d.free, d.total);
-      return html`<div class="drive"><div class="top">${ic('drive', 16, 'faint')}<span class="name">${d.name}</span><span class="faint truncate" style="font-size:12.5px">${d.label || t(d.type === 'Removable' ? 'overview.storage.removable' : 'overview.storage.local')}</span><span class="free num">${t('overview.storage.free', {free: bytes(d.free), total: bytes(d.total, 0)})}</span></div>${bar(used, used > 90 ? 'red' : used > 75 ? 'amber' : 'accent')}</div>`;
+      return html`<div class="drive"><div class="top">${ic('drive', 16, 'faint')}<span class="name truncate">${d.name}</span>${d.label === d.name ? '' : html`<span class="faint truncate" style="font-size:12.5px">${d.label || t(d.type === 'Removable' ? 'overview.storage.removable' : 'overview.storage.local')}</span>`}<span class="free num">${t('overview.storage.free', {free: bytes(d.free), total: bytes(d.total, 0)})}</span></div>${bar(used, used > 90 ? 'red' : used > 75 ? 'amber' : 'accent')}</div>`;
     })}</div>
   </div>`;
+}
+
+// A built-in drive that is nearly full slows the computer down and stops updates: say so, and offer the way out.
+const GB = 1024 ** 3;
+export const nearlyFull = d => d.type !== 'Removable' && d.total > 20 * GB && (d.free < 10 * GB || (d.free < 50 * GB && d.free / d.total < .1));
+function lowSpace() {
+  return (app.system?.drives || []).filter(nearlyFull).map(d => html`<div class="callout amber" style="margin-top:16px">${ic('drive', 18)}<div class="grow"><strong>${t('overview.low.title', {free: bytes(d.free), drive: d.name})}</strong><div style="margin-top:2px">${t('overview.low.text')}</div></div><button class="btn btn-sm btn-secondary" data-action="analyzeDrive" data-root="${d.root || `${d.name}\\`}">${t('overview.low.button')}</button></div>`);
 }
 
 // Drive health (S.M.A.R.T.): what the disks report about themselves, with what to do when one is not well.
@@ -168,13 +176,13 @@ function healthCard() {
   if (!h) return html`<div class="card">${head}<div class="card-pad"><div class="skeleton" style="height:120px"></div></div></div>`;
   const bad = h.disks.filter(d => d.verdict === 'warning' || d.verdict === 'failing');
   return html`<div class="card">${head}
-    ${bad.length ? html`<div class="callout ${bad.some(d => d.verdict === 'failing') ? 'amber' : 'amber'}" style="margin:12px 20px 0">${ic('alert', 16)}<div class="grow">${t('overview.health.backup', {count: bad.length})}</div></div>` : ''}
+    ${bad.length ? html`<div class="callout ${bad.some(d => d.verdict === 'failing') ? 'red' : 'amber'}" style="margin:12px 20px 0">${ic('alert', 16)}<div class="grow">${t('overview.health.backup', {count: bad.length})}</div></div>` : ''}
     <div class="list">${h.disks.map(d => {
       const v = HEALTH[d.verdict] || HEALTH.unknown;
       const facts = [d.wear != null ? t('overview.health.wear', {pct: d.wear}) : '', d.temperature != null ? t('overview.health.temp', {c: d.temperature}) : '', d.hours != null ? t('overview.health.hours', {count: d.hours}) : ''].filter(Boolean);
       return html`<div class="list-row" style="padding:10px 20px;min-height:0;align-items:flex-start">
         <span class="tile ${v.tone}" style="width:30px;height:30px;border-radius:8px">${ic('drive', 15)}</span>
-        <div class="grow" style="min-width:0"><div class="truncate" style="font-weight:500">${d.name}</div>
+        <div class="grow" style="min-width:0"><div class="truncate" style="font-weight:500" title="${d.name}">${d.name}</div>
           <div class="meta">${[t(`overview.health.kind.${d.kind}`), bytes(d.size, 0), d.letters.join(' ')].filter(Boolean).join(' · ')}${facts.length ? ' · ' + facts.join(' · ') : ''}</div></div>
         <span class="badge ${v.tone}" title="${d.health || ''}">${ic(v.icon, 12)} ${t(`overview.health.${d.verdict}`)}</span>
       </div>`;
@@ -186,7 +194,7 @@ function healthCard() {
 function activityCard() {
   const items = (s.activity || []).slice(0, 5);
   return html`<div class="card">
-    <div class="card-head"><h3 class="grow">${t('overview.activity.title')}</h3>${s.stats?.cleaned ? html`<span class="badge green">${t('overview.activity.freed', {size: bytes(s.stats.cleaned)})}</span>` : ''}<button class="btn btn-ghost btn-sm" data-action="go" data-page="history">${t('overview.activity.viewAll')}</button></div>
+    <div class="card-head"><div class="grow"><h3>${t('overview.activity.title')}</h3>${s.stats?.cleaned ? html`<div class="sub">${t('overview.activity.freed', {size: bytes(s.stats.cleaned)})}</div>` : ''}</div><button class="btn btn-ghost btn-sm" data-action="go" data-page="history">${t('overview.activity.viewAll')}</button></div>
     ${items.length ? html`<div class="list">${items.map(a => html`<div class="list-row" style="padding:10px 20px;min-height:0"><span class="dot accent"></span><span class="grow truncate">${a.title}</span>${a.bytes ? html`<span class="faint num" style="font-size:12.5px">${bytes(a.bytes)}</span>` : ''}<span class="faint" style="font-size:12px;white-space:nowrap">${ago(a.at)}</span></div>`)}</div>`
       : html`<div class="card-pad muted" style="font-size:13px">${t('overview.activity.empty')}</div>`}
   </div>`;
@@ -199,15 +207,15 @@ export default definePage({
     const pending = v => v == null;
     return html`
       ${hero()}
-      <div class="grid grid-4" style="margin-top:16px">
+      ${lowSpace()}
+      <div class="grid grid-5" style="margin-top:16px">
         ${resultCard({page: 'cleaner', icon: 'sparkles', tone: 'green', value: pending(junk) ? '—' : bytes(junk), label: t('overview.step.junk'), foot: t(pending(junk) ? 'overview.card.notScanned' : junk ? 'overview.card.readyToClean' : 'overview.card.nothingToClean')})}
         ${resultCard({page: 'registry', icon: 'layers', tone: 'amber', value: pending(reg) ? '—' : num(reg), label: t(isMac ? 'overview.step.leftovers' : 'overview.card.registryIssues'), foot: t(pending(reg) ? 'overview.card.notScanned' : reg ? (isMac ? 'overview.card.toTrash' : 'overview.card.backedUp') : 'overview.card.noProblems')})}
         ${resultCard({page: 'optimize', icon: 'gauge', tone: 'blue', value: pending(speed) ? '—' : num(speed), label: t('overview.card.optimizations'), foot: t(pending(speed) ? 'overview.card.notChecked' : speed ? 'overview.card.recommended' : 'overview.card.allApplied')})}
         ${resultCard({page: 'startup', icon: 'power', tone: 'gray', value: pending(start) ? '—' : num(start), label: t('overview.card.startupApps'), foot: t(pending(start) ? 'overview.card.notScanned' : start > 6 ? 'overview.card.trim' : 'overview.card.lean')})}
-        ${resultCard({page: 'updates', icon: 'refresh', tone: '', value: pending(upd) ? '—' : num(upd), label: t('overview.card.appUpdates'), foot: t(pending(upd) ? (shared.updates.phase === 'error' ? (isMac ? 'overview.card.updatesUnavailableMac' : 'overview.card.wingetUnavailable') : 'overview.card.notChecked') : upd ? 'overview.card.updatesAvailable' : 'overview.card.upToDate')})}
+        ${resultCard({page: 'updates', icon: 'refresh', tone: '', value: pending(upd) ? '—' : num(upd), label: t('overview.card.appUpdates'), foot: t(pending(upd) ? (shared.updates.phase === 'error' ? (isMac ? 'overview.card.updatesUnavailableMac' : 'overview.card.wingetUnavailable') : 'overview.card.notChecked') : upd ? 'overview.card.updatesAvailable' : shared.updates.data.failed?.length ? 'overview.card.updatesPartly' : 'overview.card.upToDate')})}
       </div>
-      <div class="grid grid-3" style="margin-top:16px">${systemCard()}${storageCard()}${liveCard()}</div>
-      <div class="grid grid-2" style="margin-top:16px">${healthCard()}${activityCard()}</div>`;
+      <div class="grid grid-3" style="margin-top:16px"><div class="column">${systemCard()}</div><div class="column">${storageCard()}${healthCard()}</div><div class="column">${liveCard()}${activityCard()}</div></div>`;
   },
   onMount() {
     this.listener = () => this.update();
@@ -219,7 +227,7 @@ export default definePage({
       try { s.live = await api('system.live'); } catch { return; }
       if (!this.mounted) return;
       // Patch only the live card to keep hover states and scroll stable.
-      const card = this.el.querySelector('.grid-3 > .card:last-child');
+      const card = this.el.querySelector('[data-live]');
       if (card && !document.querySelector('dialog[open]')) { const tmp = document.createElement('div'); tmp.innerHTML = str(liveCard()); card.replaceWith(tmp.firstElementChild); }
     };
     this.timer = setInterval(tick, 2000); tick();
@@ -229,6 +237,8 @@ export default definePage({
     async scan() { await smartScan(this); },
     async fix() { await fixAll(this); },
     go(el) { window.asterNavigate(el.dataset.page); },
+    // Opens the Disk analyzer and starts on the drive that is nearly full.
+    analyzeDrive(el) { const {root} = el.dataset; window.asterNavigate('disk'); disk.on.analyze.call(disk, {dataset: {root}}).catch(fail); },
     healthInfo() { modal({title: t('overview.health.title'), icon: 'drive', cancel: null, confirm: t('cleaner.gotIt'), body: th(isMac ? 'overview.health.explainMac' : 'overview.health.explain')}); }
   }
 });

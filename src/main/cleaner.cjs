@@ -29,7 +29,7 @@ async function runningProcesses() {
   } catch { return new Set(); }
 }
 
-// Visit files of one target. Links and junctions are never followed.
+// Visit files of one target. Links and junctions are never followed. ctx.onLink, when set, gets the links themselves.
 async function walk(target, visit, ctx) {
   if (target.file) {
     try { const st = await fs.lstat(target.file); if (st.isFile()) await visit(target.file, st); } catch {}
@@ -41,20 +41,22 @@ async function walk(target, visit, ctx) {
   while (stack.length) {
     if (ctx.signal?.aborted) return;
     const dir = stack.pop();
-    let handle;
-    try { handle = await fs.opendir(dir); } catch { continue; }
-    for await (const entry of handle) {
-      const full = path.join(dir, entry.name);
-      if (ctx.exclusions.length && under(full, ctx.exclusions)) continue;
-      if (target.exclude && under(full, target.exclude)) continue;
-      if (entry.isSymbolicLink()) continue;
-      if (entry.isDirectory()) { if (target.recursive) stack.push(full); continue; }
-      if (!entry.isFile() || (target.match && !target.match.test(entry.name))) continue;
-      let st;
-      try { st = await fs.lstat(full); } catch { continue; }
-      if (minAge && st.mtimeMs > minAge) continue;
-      await visit(full, st);
-    }
+    try {
+      for await (const entry of await fs.opendir(dir)) {
+        if (ctx.signal?.aborted) return;
+        const full = path.join(dir, entry.name);
+        if (ctx.exclusions.length && under(full, ctx.exclusions)) continue;
+        if (target.exclude && under(full, target.exclude)) continue;
+        if (entry.isDirectory() && !entry.isSymbolicLink()) { if (target.recursive) stack.push(full); continue; }
+        const link = entry.isSymbolicLink();
+        if (link ? !ctx.onLink : !entry.isFile()) continue;
+        if (target.match && !target.match.test(entry.name)) continue;
+        let st;
+        try { st = await fs.lstat(full); } catch { continue; }
+        if (minAge && st.mtimeMs > minAge) continue;
+        await (link ? ctx.onLink : visit)(full, st);
+      }
+    } catch {} // a folder that can't be opened, or disappears while it is read, must not stop the rest
   }
 }
 
@@ -98,6 +100,14 @@ async function recycleBinTargets(drives) {
   return drives.map(d => ({dir: `${d.name}\\$Recycle.Bin\\${sid}`, recursive: true, label: `Recycle Bin on drive ${d.name}`}));
 }
 
+// The Recycle Bin is emptied per drive. Returns the drive letters to empty, or null for "every drive" (no limits given).
+function binLetters(targets, {drives = null, paths = null} = {}) {
+  if (!drives && !paths) return null;
+  const letter = p => (/^([a-z]):/i.exec(String(p)) || [])[1]?.toUpperCase();
+  const wanted = targets.filter(t => (!drives || drives.some(d => letter(d) === letter(t.dir))) && (!paths || paths.includes(t.dir)));
+  return [...new Set(wanted.map(t => letter(t.dir)).filter(Boolean))];
+}
+
 class Cleaner {
   constructor({getSettings, getDrives, trash}) { this.getSettings = getSettings; this.getDrives = getDrives; this.trash = trash; this.abort = null; }
 
@@ -122,11 +132,11 @@ class Cleaner {
   cancel() { this.abort?.abort(); }
 
   async analyze({ids, onProgress = () => {}}) {
+    const abort = this.abort = new AbortController(); // first, so Cancel works from the very start
     const wanted = new Set(ids);
     const rules = allRules().filter(r => wanted.has(r.id));
     const procs = await runningProcesses();
-    this.abort = new AbortController();
-    const ctx = this.ctx(this.abort.signal, procs);
+    const ctx = this.ctx(abort.signal, procs);
     const results = [];
     let i = 0;
     for (const rule of rules) {
@@ -155,13 +165,14 @@ class Cleaner {
       locations.sort((a, b) => b.bytes - a.bytes);
       results.push({id: rule.id, bytes, files, sample, running, locations, ...(cls ? {kept: {...kept, state: cls.state || null}} : {})});
     }
-    this.abort = null;
+    if (this.abort === abort) this.abort = null;
     return {results, cancelled: ctx.signal.aborted, totalBytes: results.reduce((n, r) => n + r.bytes, 0), totalFiles: results.reduce((n, r) => n + r.files, 0)};
   }
 
   // drives: optional list like ['D:'] — only locations on those drives are cleaned.
   // paths: optional list of locations (as reported by analyze) — only those are cleaned.
   async clean({ids, closeApps = false, drives = null, paths = null, onProgress = () => {}}) {
+    const abort = this.abort = new AbortController(); // first, so Cancel works while apps are being closed too
     const wanted = new Set(ids);
     const onDrive = t => (!drives || drives.includes(volumeOf(t.dir || t.file))) && (!paths || paths.includes(t.dir || t.file));
     const rules = allRules().filter(r => wanted.has(r.id));
@@ -170,7 +181,7 @@ class Cleaner {
     const classes = new Map();
     for (const r of rules) if (r.classify) classes.set(r.id, await classifyRule(r, this.ctx(null, procs)));
     const processesOf = r => [...(r.processes || []), ...(classes.get(r.id)?.processes || [])];
-    if (closeApps) {
+    if (closeApps && !abort.signal.aborted) {
       const toClose = [...new Set(rules.flatMap(processesOf).filter(p => procs.has(p.toLowerCase())))];
       for (const image of toClose) {
         if (isMac) { if (/^[\w .+-]{1,80}$/.test(image)) await run('/usr/bin/osascript', ['-e', `quit app "${image}"`], {timeout: 15000}).catch(() => {}); }
@@ -178,8 +189,7 @@ class Cleaner {
       }
       if (toClose.length) { await new Promise(r => setTimeout(r, 2500)); procs = await runningProcesses(); }
     }
-    this.abort = new AbortController();
-    const ctx = this.ctx(this.abort.signal, procs);
+    const ctx = this.ctx(abort.signal, procs);
     const results = [];
     let i = 0;
     for (const rule of rules) {
@@ -190,14 +200,22 @@ class Cleaner {
       if (running.length) { results.push({id: rule.id, freed: 0, deleted: 0, skipped: 0, blocked: t('cleaner.appRunning', {app: td(rule.app)})}); continue; }
       let freed = 0, deleted = 0, skipped = 0;
       if (rule.special === 'recyclebin') {
-        const before = await this.analyze({ids: [rule.id]});
-        const letters = drives ? drives.map(d => d[0]).filter(l => /^[A-Z]$/.test(l)) : null;
-        try { await powershell(letters ? 'foreach ($l in @($in.letters)) { Clear-RecycleBin -DriveLetter $l -Force -ErrorAction SilentlyContinue }' : 'Clear-RecycleBin -Force -ErrorAction SilentlyContinue', {timeout: 120000, input: {letters}}); } catch {}
-        const after = await this.analyze({ids: [rule.id]});
-        this.abort = new AbortController();
-        freed = Math.max(0, before.totalBytes - after.totalBytes); deleted = Math.max(0, before.totalFiles - after.totalFiles); skipped = after.totalFiles;
+        // Only the bins that were asked for: "clean this location" on one drive must not empty the others.
+        const bins = await this.targetsFor(rule);
+        const letters = binLetters(bins, {drives, paths});
+        const chosen = letters ? bins.filter(b => letters.includes(b.dir[0].toUpperCase())) : bins;
+        const measure = async () => { let n = 0, size = 0; for (const b of chosen) await walk(b, (_f, st) => { n++; size += st.size; }, this.ctx(null)); return {n, size}; };
+        const before = await measure();
+        if (!letters || letters.length) {
+          try { await powershell(letters ? 'foreach ($l in @($in.letters)) { Clear-RecycleBin -DriveLetter $l -Force -ErrorAction SilentlyContinue }' : 'Clear-RecycleBin -Force -ErrorAction SilentlyContinue', {timeout: 120000, input: {letters}}); } catch {}
+        }
+        const after = await measure();
+        freed = Math.max(0, before.size - after.size); deleted = Math.max(0, before.n - after.n); skipped = after.n;
       } else {
         const targets = (await this.targetsFor(rule)).filter(onDrive);
+        // On macOS app bundles are full of links; without removing them (the links, never what they point to) their
+        // empty folders would stay behind, for example in the Trash.
+        const onLink = isMac && !cls ? async link => { await fs.unlink(link).catch(() => {}); } : null;
         for (const target of targets) {
           await walk(target, async (file, st) => {
             if (cls && !cls.removable(file, st)) return; // a file that something still needs is never touched
@@ -208,13 +226,13 @@ class Cleaner {
               }
               skipped++;
             }
-          }, ctx);
+          }, target.recursive && !target.match ? {...ctx, onLink} : ctx);
           if (target.dir && target.recursive) await removeEmptyDirs(target.dir, ctx.signal, cls?.prune || (cls ? () => false : null));
         }
       }
       results.push({id: rule.id, freed, deleted, skipped});
     }
-    this.abort = null;
+    if (this.abort === abort) this.abort = null;
     return {results, cancelled: ctx.signal.aborted, freed: results.reduce((n, r) => n + r.freed, 0), deleted: results.reduce((n, r) => n + r.deleted, 0), skipped: results.reduce((n, r) => n + r.skipped, 0)};
   }
 }
@@ -282,4 +300,4 @@ Cleaner.prototype.removeFiles = async function ({id, paths, permanent = false}) 
   return {done, failed, freed};
 };
 
-module.exports = {Cleaner, runningProcesses, walk, isSafeTarget};
+module.exports = {Cleaner, runningProcesses, walk, isSafeTarget, binLetters};

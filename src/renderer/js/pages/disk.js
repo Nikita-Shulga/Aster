@@ -1,4 +1,4 @@
-import {html, ic, api, app, bytes, num, date, checkbox, empty, modal, toast, busyModal, bar, pct, onEvent, verdictBadge, explain, VERDICTS, previousScan, t, th} from '../lib.js';
+import {html, esc, ic, api, app, bytes, num, date, checkbox, empty, modal, toast, busyModal, bar, pct, onEvent, verdictBadge, explain, VERDICTS, previousScan, t, th} from '../lib.js';
 import {onLanguageChange} from '../i18n.js';
 import {definePage} from '../page.js';
 import {chip, search as searchBox, filterHandlers, SIZE_BUCKETS, AGE_BUCKETS, daysSince, bucketTest, sep, baseName, dirName} from '../filters.js';
@@ -42,7 +42,7 @@ onEvent(e => {
   if (e.channel !== 'disk' || s.phase !== 'running') return;
   s.progress = e;
   const el = document.getElementById('disk-progress');
-  if (el) el.innerHTML = `<div class="row" style="gap:28px;margin-bottom:6px"><div class="stat"><span class="k">${t('disk.statFiles')}</span><span class="v num">${num(e.files)}</span></div><div class="stat"><span class="k">${t('disk.size')}</span><span class="v num">${bytes(e.bytes)}</span></div></div><div class="faint truncate mono" style="font-size:11.5px">${String(e.current).replace(/[<>&]/g, '')}</div>`;
+  if (el) el.innerHTML = `<div class="row" style="gap:28px;margin-bottom:6px"><div class="stat"><span class="k">${t('disk.statFiles')}</span><span class="v num">${num(e.files)}</span></div><div class="stat"><span class="k">${t('disk.size')}</span><span class="v num">${bytes(e.bytes)}</span></div></div><div class="faint truncate mono" style="font-size:11.5px">${esc(e.current)}</div>`;
 });
 
 // Squarified treemap (Bruls et al.): keeps cells close to square for readability.
@@ -92,7 +92,7 @@ function treemap() {
     const safe = ids.get(it.path)?.verdict === 'safe';
     const color = safe ? '#16a34a' : it.dir ? PALETTE[k % PALETTE.length] : '#94a3b8';
     const label = r.w > 70 && r.h > 34;
-    return `<div class="tm-cell" data-action="${it.dir ? 'enter' : 'revealFile'}" data-path="${it.path.replace(/"/g, '&quot;')}" title="${it.name.replace(/"/g, '&quot;')} — ${bytes(it.size)}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;background:${color}">${label ? `<div class="n">${it.name.replace(/[<>&]/g, '')}</div><div class="s">${bytes(it.size)}</div>` : ''}</div>`;
+    return `<div class="tm-cell" data-action="${it.dir ? 'enter' : 'revealFile'}" data-path="${esc(it.path)}" title="${esc(it.name)} — ${bytes(it.size)}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;background:${color}">${label ? `<div class="n">${esc(it.name)}</div><div class="s">${bytes(it.size)}</div>` : ''}</div>`;
   }).join('');
 }
 
@@ -152,7 +152,7 @@ function filesTable() {
   return html`<table class="table">
     <thead><tr><th class="w-cb"></th><th>${t('disk.name')}</th><th>${t('disk.deleteQ')}</th><th class="size-col">${t('disk.size')}</th><th class="right">${t('disk.items')}</th><th></th></tr></thead>
     <tbody>${v.items.slice(0, 300).map(i => html`<tr class="${s.selected.has(i.path) ? 'selected' : ''}" ${i.dir ? html`data-dblclick="enter"` : ''} data-path="${i.path}">
-      <td class="w-cb">${checkbox(`data-change="pickRow" data-path="${i.path}"`, s.selected.has(i.path))}</td>
+      <td class="w-cb">${checkbox(html`data-change="pickRow" data-path="${i.path}"`, s.selected.has(i.path))}</td>
       <td style="max-width:340px"><div class="cell-main">${ic(i.dir ? 'folder' : 'file', 18, i.dir ? '' : 'faint')}<div class="truncate">${i.dir ? html`<button class="btn-link truncate" data-action="enter" data-path="${i.path}" style="border:0;background:none;padding:0;cursor:pointer;font-weight:500;text-align:left;max-width:100%">${i.name}</button>` : html`<div class="truncate" style="font-weight:500">${i.name}</div>`}<div class="s truncate">${describe(i.path)}</div></div></div></td>
       <td>${ids.get(i.path) ? html`<button class="linkish" data-action="info" data-path="${i.path}" data-dir="${i.dir ? 1 : ''}" title="${t('disk.whatIsThis')}">${verdictBadge(ids.get(i.path).verdict)}</button>` : ''}</td>
       <td class="size-col"><div class="row"><div class="bar"><div class="bar-fill ${i.dir ? '' : 'tone-blue'}" style="width:${pct(i.size, v.size)}%"></div></div><span class="num" style="min-width:70px;text-align:right">${bytes(i.size)}</span></div></td>
@@ -176,7 +176,7 @@ function sidePanels() {
     <div class="card" style="margin-top:16px">
       <div class="card-head"><h3 class="grow">${t('disk.largest')}</h3><span class="sub">${t(filtersActive() ? 'disk.matchingFilters' : 'disk.onThisDrive')}</span></div>
       <div class="list">${r.top.filter(f => matchItem({...f, dir: false}, 'kind')).slice(0, filtersActive() ? 25 : 12).map(f => html`<div class="list-row top-row ${s.selected.has(f.path) ? 'selected' : ''}" style="padding:10px 16px;min-height:0;align-items:flex-start;gap:10px">
-        <span style="padding-top:2px">${checkbox(`data-change="pickRow" data-path="${f.path}" aria-label="${t('disk.selectOne')}"`, s.selected.has(f.path))}</span>
+        <span style="padding-top:2px">${checkbox(html`data-change="pickRow" data-path="${f.path}" aria-label="${t('disk.selectOne')}"`, s.selected.has(f.path))}</span>
         <div class="grow truncate clickable" data-action="info" data-path="${f.path}" title="${f.path}"><div class="truncate" style="font-weight:500">${baseName(f.path)}</div><div class="meta truncate">${describe(f.path)}</div><div class="meta truncate mono" style="font-size:11px">${dirName(f.path)}</div></div>
         <div class="stack" style="align-items:flex-end;gap:4px"><span class="num" style="font-weight:600;font-size:12.5px">${bytes(f.size)}</span>${ids.get(f.path) ? verdictBadge(ids.get(f.path).verdict) : ''}
           <div class="row" style="gap:2px"><button class="icon-btn sm" data-action="revealFile" data-path="${f.path}" title="${reveal()}">${ic('external', 14)}</button>${rowAction(f.path)}</div></div>
@@ -264,6 +264,7 @@ async function analyzeRoot(pg, root) {
   s.phase = 'running'; s.root = root; s.progress = null; pg.update();
   try {
     s.result = await api('disk.analyze', {root});
+    unknown.clear();
     s.phase = 'done'; s.restored = false;
     await open(pg, s.result.root);
   } catch (e) {
@@ -274,17 +275,18 @@ async function analyzeRoot(pg, root) {
 
 function describe(p) {
   const i = ids.get(p);
-  if (!i) return t('disk.identifying');
+  if (!i) return unknown.has(p) ? '' : t('disk.identifying');
   return [i.owner, i.kind].filter(Boolean).filter((x, k, a) => a.indexOf(x) === k).join(' · ');
 }
 
 let identifying = false;
+const unknown = new Set(); // asked about without an answer: not asked again until the next analysis
 // What/owner/advice come from the main process in the interface language: identify again after a switch.
 let idGen = 0;
-onLanguageChange(() => { ids.clear(); idGen++; });
+onLanguageChange(() => { ids.clear(); unknown.clear(); idGen++; });
 async function identifyVisible(pg) {
   if (identifying || !s.result) return;
-  const want = [...(s.view?.items.slice(0, 300) || []), ...s.result.top.slice(0, 25).map(f => ({path: f.path, dir: false, size: f.size}))].filter(i => !ids.has(i.path));
+  const want = [...(s.view?.items.slice(0, 300) || []), ...s.result.top.slice(0, 25).map(f => ({path: f.path, dir: false, size: f.size}))].filter(i => !ids.has(i.path) && !unknown.has(i.path));
   if (!want.length) return;
   identifying = true;
   const gen = idGen;
@@ -292,6 +294,7 @@ async function identifyVisible(pg) {
     const res = await api('disk.identify', {items: want.map(i => ({path: i.path, dir: !!i.dir, size: i.size}))});
     if (gen === idGen) for (const [p, info] of Object.entries(res)) ids.set(p, info);
   } catch {} finally { identifying = false; }
+  if (gen === idGen) for (const i of want) if (!ids.has(i.path)) unknown.add(i.path);
   if (pg.mounted) pg.update();
 }
 

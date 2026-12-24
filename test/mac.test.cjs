@@ -193,3 +193,42 @@ test('Fix Spotlight: reports indexing, the index and apps Spotlight has not impo
 });
 
 test.after(() => fs.rmSync(fixture, {recursive: true, force: true}));
+
+test('volumes macOS hides from the desktop are not offered', () => {
+  const {hiddenVolumes} = require('../src/main/mac/system.cjs');
+  const out = hiddenVolumes(`/dev/disk3s1s1 on / (apfs, sealed, local, read-only, journaled)
+/dev/disk1s3 on /Volumes/Recovery (apfs, local, journaled, nobrowse)
+/dev/disk4s1 on /Volumes/My Disk (2) (exfat, local, nodev, nosuid)`);
+  assert.deepStrictEqual([...out], ['/Volumes/Recovery']);
+});
+
+test('the Open With repair uses the options this macOS has', () => {
+  const {lsArgs} = require('../src/main/mac/tools.cjs');
+  assert.ok(lsArgs('lsregister: [OPTIONS]\n  -kill     Reset the database\n  -r  Recursive').includes('-kill'));
+  const now = lsArgs('lsregister: [OPTIONS]\n  -gc  Garbage collect\n  -apps <domains>');
+  assert.ok(!now.includes('-kill') && now.includes('-gc') && now.includes('-apps'));
+});
+
+test('updates: a source that failed is named', () => {
+  const {collect} = require('../src/main/mac/updates.cjs');
+  assert.deepStrictEqual(collect(['brew', 'macos'], [{status: 'fulfilled', value: [{id: 'formula:git'}]}, {status: 'rejected', reason: new Error('offline')}]), {items: [{id: 'formula:git'}], failed: ['macos']});
+});
+
+test('cleaning removes links inside a cache, never what they point to', async () => {
+  const {Cleaner} = require('../src/main/cleaner.cjs');
+  const rules = require('../src/main/mac/cleaner-rules.cjs');
+  const root = fs.mkdtempSync(path.join(os.homedir(), 'Library', 'Caches', 'aster-test-')), outside = fs.mkdtempSync(path.join(os.tmpdir(), 'aster-outside-'));
+  const rule = rules.allRules().find(r => r.id === 'apps.homebrew');
+  try {
+    fs.writeFileSync(path.join(outside, 'precious.txt'), 'keep me');
+    fs.mkdirSync(path.join(root, 'Some.app', 'Frameworks'), {recursive: true});
+    fs.writeFileSync(path.join(root, 'Some.app', 'binary'), 'x'.repeat(100));
+    fs.symlinkSync(outside, path.join(root, 'Some.app', 'Frameworks', 'Current'));
+    const c = new Cleaner({getSettings: () => ({exclusions: []}), getDrives: async () => []});
+    c.targetsFor = async () => [{dir: root, recursive: true, label: 'Fixture'}]; // only this folder is cleaned
+    const r = await c.clean({ids: [rule.id]});
+    assert.strictEqual(r.results[0].blocked ?? null, null);
+    assert.ok(!fs.existsSync(path.join(root, 'Some.app')), 'nothing holds the folder open any more');
+    assert.strictEqual(fs.readFileSync(path.join(outside, 'precious.txt'), 'utf8'), 'keep me');
+  } finally { for (const d of [root, outside]) fs.rmSync(d, {recursive: true, force: true}); }
+});

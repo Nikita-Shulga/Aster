@@ -24,6 +24,14 @@ const CATALOG = {
   binRule: 'macos.trash'
 };
 
+const LSREGISTER = '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister';
+// Newer macOS versions dropped lsregister's -kill and -domain. There the database is tidied (-gc removes entries of apps
+// that are gone, which is what shows up twice in "Open With") and the apps are registered again.
+const lsArgs = help => /^\s*-kill\b/m.test(help)
+  ? ['-kill', '-r', '-domain', 'local', '-domain', 'system', '-domain', 'user']
+  : ['-gc', '-r', '-f', '-apps', 'system,local,user'];
+const countSnapshots = async () => (await sh('/usr/bin/tmutil', ['listlocalsnapshots', '/']).catch(() => '')).split('\n').filter(l => /^com\.apple\.TimeMachine\./.test(l.trim())).length;
+
 class MacTools {
   constructor({store, shell}) { this.store = store; this.shell = shell; }
   // Titles and texts are written in English above and shown in the interface language.
@@ -41,10 +49,14 @@ class MacTools {
     switch (id) {
       case 'snapshot': await sh('/usr/bin/tmutil', ['localsnapshot'], {timeout: 120000}); this.store.log({kind: 'tool', key: 'activity.snapshot'}); return {ok: true, message: td('Snapshot created')};
       case 'thin': {
-        const before = (await sh('/usr/bin/tmutil', ['listlocalsnapshots', '/']).catch(() => '')).split('\n').filter(l => /snapshot/i.test(l)).length;
+        const before = await countSnapshots();
+        if (!before) return {ok: true, message: td('No local snapshots were found')};
         await sh('/usr/bin/tmutil', ['thinlocalsnapshots', '/', '999999999999', '4'], {timeout: 300000});
+        // macOS decides which snapshots can go; report what really happened.
+        const removed = Math.max(0, before - await countSnapshots());
+        if (!removed) return {ok: true, message: td('macOS kept the snapshots: they are in use or still needed')};
         this.store.log({kind: 'tool', key: 'activity.snapshotsRemoved'});
-        return {ok: true, message: before ? t('mac.snapshotsRemoved', {count: before}) : td('No local snapshots were found')};
+        return {ok: true, message: t('mac.snapshotsRemoved', {count: removed})};
       }
       case 'dns': await sudo('/usr/bin/dscacheutil -flushcache; /usr/bin/killall -HUP mDNSResponder'); this.store.log({kind: 'tool', key: 'activity.dnsFlushed'}); return {ok: true, message: td('DNS cache flushed')};
       case 'reindex': await sudo('/usr/bin/mdutil -E /'); this.store.log({kind: 'tool', key: 'activity.spotlight'}); return {ok: true, message: td('Spotlight is re-indexing in the background')};
@@ -54,7 +66,8 @@ class MacTools {
         await osa('tell application "Finder" to empty trash', {timeout: 600000}).catch(e => { throw new Error(/-1743|not authori[sz]ed/i.test(e.message) ? 'Allow Aster to control Finder in System Settings → Privacy & Security → Automation.' : e.message); });
         this.store.log({kind: 'clean', key: 'activity.trashEmptied'}); return {ok: true, message: td('Trash emptied')};
       case 'lsreset':
-        await sh('/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister', ['-kill', '-r', '-domain', 'local', '-domain', 'system', '-domain', 'user'], {timeout: 300000});
+        // The help text goes to stderr or stdout and may end with an error code, depending on the macOS version.
+        await sh(LSREGISTER, lsArgs(await sh(LSREGISTER, ['-h'], {timeout: 10000}).catch(e => `${e.stdout || ''}${e.stderr || ''}`)), {timeout: 300000});
         this.store.log({kind: 'tool', key: 'activity.launchServices'}); return {ok: true, message: td('“Open With” list rebuilt')};
       default: throw new Error('Unknown action');
     }
@@ -63,4 +76,4 @@ class MacTools {
   async restorePoint() { return this.run({id: 'snapshot'}); }
 }
 
-module.exports = {MacTools};
+module.exports = {MacTools, lsArgs};

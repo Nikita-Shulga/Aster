@@ -76,6 +76,9 @@ module.exports = {
 
   // ---------- Меню приложения macOS ----------
   'menu.about': 'О программе {name}',
+  'menu.settings': 'Настройки…',
+  'menu.checkUpdates': 'Проверить обновления…',
+  'menu.search': 'Поиск в Aster…',
   'menu.services': 'Службы',
   'menu.hide': 'Скрыть {name}',
   'menu.hideOthers': 'Скрыть остальные',
@@ -156,7 +159,7 @@ module.exports = {
   'tools.msinfo': 'Сведения о системе',
 
   // ---------- mac ----------
-  'mac.snapshotsRemoved': {one: 'Удалено локальных снимков: до {count}', few: 'Удалено локальных снимков: до {count}', many: 'Удалено локальных снимков: до {count}', other: 'Удалено локальных снимков: до {count}'},
+  'mac.snapshotsRemoved': {one: 'Удалено локальных снимков: {count}', few: 'Удалено локальных снимков: {count}', many: 'Удалено локальных снимков: {count}', other: 'Удалено локальных снимков: {count}'},
   'activity.deletedFiles': {one: 'Удалён {count} выбранный файл', few: 'Удалено {count} выбранных файла', many: 'Удалено {count} выбранных файлов', other: 'Удалено {count} выбранного файла'},
   'disk.notEmptyAnymore': 'Эта папка уже не пустая.',
   'activity.emptyFolders': {one: 'Убрана {count} пустая папка', few: 'Убраны {count} пустые папки', many: 'Убрано {count} пустых папок', other: 'Убрано {count} пустой папки'},

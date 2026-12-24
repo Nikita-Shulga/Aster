@@ -130,6 +130,7 @@ export default definePage({
     </div>`;
     return html`${head}${pendingBanner()}${summary()}${active ? '' : powerCard()}${bar}${GROUPS.map(group)}${active ? '' : memoryCard()}`;
   },
+  showAll() { Object.assign(of, structuredClone(DEFAULT_FILTERS)); }, // quick search: nothing it points to may be filtered out
   onMount() { if (!s.items) load(this).catch(e => { s.items = []; throw e; }); else loadProcs(this); },
   on: {
     reload() { return load(this); },

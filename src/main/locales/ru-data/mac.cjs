@@ -122,6 +122,7 @@ module.exports = {
 
   // ---------- Tools: results and errors ----------
   'Snapshot created': 'Снимок создан',
+  'macOS kept the snapshots: they are in use or still needed': 'macOS оставила снимки: они используются или ещё нужны',
   'No local snapshots were found': 'Локальные снимки не найдены',
   'Spotlight is re-indexing in the background': 'Spotlight переиндексирует диск в фоне',
   'Inactive memory freed': 'Неактивная память освобождена',

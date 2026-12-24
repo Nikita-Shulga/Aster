@@ -62,8 +62,12 @@ export default definePage({
     if (s.available === false) return html`${head}<div class="card">${empty({iconName: 'box', title: t('updates.noWinget'), text: t('updates.noWingetText'), action: html`<button class="btn btn-primary" data-action="store">${t('updates.openStore')}</button>`})}</div>`;
     if (u.phase === 'checking' && !u.data) return html`${head}<div class="card card-pad"><div class="row" style="gap:14px"><div class="tile"><span class="spinner"></span></div><div><div class="card-title">${t('updates.checking')}</div><div class="muted">${t(isMac ? 'updates.checkingTextMac' : 'updates.checkingText')}</div></div></div><div class="progress indeterminate" style="margin-top:16px"><div></div></div></div>`;
     if (!u.data) return html`${head}${brewNote}<div class="card">${empty({iconName: 'refresh', title: t('updates.emptyTitle'), text: t('updates.emptyText'), action: html`<button class="btn btn-primary btn-lg" data-action="check">${ic('search', 18)} ${t('updates.check')}</button>`})}</div>`;
+    // A source that could not be checked is named, and never counted as up to date.
+    const failed = (u.data.failed || []).map(f => ({brew: 'Homebrew', appstore: 'App Store', macos: 'macOS'}[f] || f)).join(', ');
+    if (!items.length && failed) return html`${head}${brewNote}<div class="card">${empty({iconName: 'alert', title: t('updates.partTitle'), text: t('updates.partText', {sources: failed}), action: html`<button class="btn btn-secondary" data-action="check">${ic('refresh', 16)} ${t('updates.checkNow')}</button>`})}</div>`;
     if (!items.length) return html`${head}<div class="card">${empty({iconName: 'check', title: t('updates.upToDate'), text: t(isMac ? 'updates.upToDateTextMac' : 'updates.upToDateText')})}</div>`;
     return html`${head}
+      ${failed ? html`<div class="callout amber" style="margin-bottom:12px">${ic('alert', 18)}<div class="grow">${t('updates.partText', {sources: failed})}</div></div>` : ''}
       <div class="toolbar filterbar">
         ${searchBox(pf.search, t('updates.search'), 220)}
         ${chip('change', t('updates.changeChip'), CHANGES.map(o => ({value: o.value, label: o.label, count: items.filter(i => matchUpd(i, 'change') && changeOf(i) === o.value).length})).filter(o => o.count), pf.change)}

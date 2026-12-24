@@ -5,7 +5,7 @@ const path = require('node:path');
 const {sh, rootVolumeName, hasFullDiskAccess} = require('./sh.cjs');
 const {td} = require('../i18n.cjs');
 
-const NAMES = {26: 'Tahoe', 15: 'Sequoia', 14: 'Sonoma', 13: 'Ventura', 12: 'Monterey', 11: 'Big Sur'};
+const NAMES = {27: 'Golden Gate', 26: 'Tahoe', 15: 'Sequoia', 14: 'Sonoma', 13: 'Ventura', 12: 'Monterey', 11: 'Big Sur'};
 let cached = null;
 let lastCpu = os.cpus();
 
@@ -62,7 +62,19 @@ function capacity(p) {
   try { const s = fs.statfsSync(p); return {total: s.blocks * s.bsize, free: s.bavail * s.bsize}; } catch { return null; }
 }
 
-function volumes() {
+// Volumes macOS mounts for itself (Recovery, Preboot…) are marked "nobrowse"; Finder does not show them either. They
+// share the startup disk's space, so listing them would count it twice.
+function hiddenVolumes(mounts) {
+  const out = new Set();
+  for (const line of String(mounts).split('\n')) {
+    const m = /^.+? on (\/Volumes\/.+) \(([^()]*)\)$/.exec(line);
+    if (m && m[2].split(',').some(f => f.trim() === 'nobrowse')) out.add(m[1]);
+  }
+  return out;
+}
+
+async function volumes() {
+  const hidden = hiddenVolumes(await sh('/sbin/mount', [], {timeout: 5000}).catch(() => ''));
   const out = [];
   // On APFS the writable Data volume holds user data; its numbers match Finder's.
   const root = capacity('/System/Volumes/Data') || capacity('/');
@@ -71,6 +83,7 @@ function volumes() {
   try { entries = fs.readdirSync('/Volumes'); } catch {}
   for (const name of entries) {
     const p = path.join('/Volumes', name);
+    if (hidden.has(p)) continue;
     try { if (fs.realpathSync(p) === '/') continue; } catch { continue; }
     const c = capacity(p);
     if (c && c.total >= 2 * 1024 ** 3) out.push({name, root: p, label: name, format: null, type: 'Removable', ...c});
@@ -80,12 +93,13 @@ function volumes() {
 
 async function info({refresh = false} = {}) {
   if (!cached || refresh) {
-    const [version, build, hw, gpu, batt] = await Promise.all([
+    const [version, build, hw, gpu, batt, fullName] = await Promise.all([
       sh('/usr/bin/sw_vers', ['-productVersion']).then(s => s.trim()).catch(() => os.release()),
       sh('/usr/bin/sw_vers', ['-buildVersion']).then(s => s.trim()).catch(() => ''),
       sh('/usr/sbin/system_profiler', ['SPHardwareDataType', '-json'], {timeout: 20000}).then(s => JSON.parse(s).SPHardwareDataType?.[0] || {}).catch(() => ({})),
       sh('/usr/sbin/system_profiler', ['SPDisplaysDataType', '-json'], {timeout: 20000}).then(s => (JSON.parse(s).SPDisplaysDataType || []).map(g => g.sppci_model || g._name).filter(Boolean)).catch(() => []),
-      battery()
+      battery(),
+      sh('/usr/bin/id', ['-F'], {timeout: 5000}).then(s => s.trim()).catch(() => '')
     ]);
     const major = parseInt(version, 10);
     cached = {
@@ -95,19 +109,19 @@ async function info({refresh = false} = {}) {
       arch: os.arch(),
       hostname: os.hostname().replace(/\.local$/, ''),
       user: os.userInfo().username,
+      firstName: fullName.split(/\s+/)[0] || null, // for the greeting: the account name is often not a name
       model: [hw.machine_name, hw.machine_model ? `(${hw.machine_model})` : ''].filter(Boolean).join(' ') || null,
       cpu: hw.chip_type || os.cpus()[0]?.model?.trim() || 'Unknown CPU',
       cores: os.cpus().length,
       gpu,
       battery: batt,
       admin: false,
-      mac: true,
-      drives: volumes()
+      mac: true
     };
   }
-  return {...cached, cpu: td(cached.cpu), drives: volumes(), fda: hasFullDiskAccess(), memory: await memory(), uptime: os.uptime(), cpuLoad: cpuLoad()};
+  return {...cached, cpu: td(cached.cpu), drives: await volumes(), fda: hasFullDiskAccess(), memory: await memory(), uptime: os.uptime(), cpuLoad: cpuLoad()};
 }
 
 async function live() { return {memory: await memory(), cpuLoad: cpuLoad(), uptime: os.uptime()}; }
 
-module.exports = {info, live, volumes, memory, battery};
+module.exports = {info, live, volumes, hiddenVolumes, memory, battery};

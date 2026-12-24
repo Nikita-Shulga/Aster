@@ -18,7 +18,7 @@ export function tweakRow(tw) {
   const locked = tw.admin && !app.system?.admin && !isMac;
   const v = VERDICT[tw.verdict] || VERDICT.optional;
   const suggest = tw.recommended !== null && tw.value !== null && tw.value !== tw.recommended;
-  return html`<div class="tweak ${suggest ? 'suggest' : ''}">
+  return html`<div class="tweak ${suggest ? 'suggest' : ''}" data-tweak="${tw.id}">
     <div class="tw-main">
       <div class="row" style="gap:8px;flex-wrap:wrap">
         <span class="tw-title">${tw.title}</span>

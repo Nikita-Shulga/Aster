@@ -142,7 +142,7 @@ export default definePage({
                 ${i.type !== 'service' ? html`<button class="icon-btn sm" data-action="remove" data-id="${i.id}" title="${t('startup.deleteEntry')}">${ic('trash', 15)}</button>` : ''}
               </div></td>
             </tr>`;
-          })}</tbody></table></div>` : empty({iconName: 'power', title: t(s.query ? 'startup.noMatch' : 'startup.empty'), text: t(s.query ? 'startup.noMatchText' : 'startup.emptyText')})}
+          })}</tbody></table></div>` : empty({iconName: 'power', title: t(inTab().length ? 'startup.noMatch' : 'startup.empty'), text: t(inTab().length ? 'startup.noMatchText' : 'startup.emptyText')})}
       </div>`;
   },
   afterRender() { if (st.items) loadIcons(this, visible()); },

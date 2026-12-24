@@ -133,7 +133,8 @@ export function formModal({title, fields, confirm = t('common.save')}) {
 }
 
 // ---------- Small UI helpers ----------
-export const checkbox = (attrs, checked, indeterminate = false) => raw(`<input type="checkbox" class="cb" ${attrs} ${checked ? 'checked' : ''} ${indeterminate ? 'data-indeterminate="1"' : ''}>`);
+// attrs is an html`` fragment, so values such as file names with quotes or "&" are escaped.
+export const checkbox = (attrs, checked, indeterminate = false) => raw(`<input type="checkbox" class="cb" ${str(attrs)} ${checked ? 'checked' : ''} ${indeterminate ? 'data-indeterminate="1"' : ''}>`);
 export function fixIndeterminate(root) { root.querySelectorAll('[data-indeterminate]').forEach(el => { el.indeterminate = true; }); }
 
 export function ring(value, {size = 120, stroke = 10, label = '', sub = '', tone = 'accent'} = {}) {

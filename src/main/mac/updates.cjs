@@ -23,26 +23,34 @@ function parseMas(out) {
     .map(m => ({id: `mas:${m[1]}`, name: m[2].trim(), installed: m[3], available: m[4], kind: 'appstore'}));
 }
 
+const collect = (sources, results) => ({
+  items: results.flatMap(r => r.status === 'fulfilled' ? r.value : []),
+  failed: sources.filter((_, i) => results[i].status === 'rejected')
+});
+
 class MacUpdates {
   constructor({store}) { this.store = store; this.cache = null; this.busy = false; }
 
   available() { return {available: true, brew: !!BREW, mas: !!MAS, provider: 'mac'}; }
 
   async check() {
+    // Each source on its own: one that fails is named on the page, so "up to date" is never shown for it by mistake.
     const tasks = [];
-    if (BREW) tasks.push((async () => {
+    if (BREW) tasks.push(['brew', (async () => {
       await sh(BREW, ['update', '--quiet'], {timeout: 180000, env: {HOMEBREW_NO_ENV_HINTS: '1'}}).catch(() => {});
       const j = JSON.parse(await sh(BREW, ['outdated', '--json=v2'], {timeout: 120000, env: ENV}));
       return [
         ...(j.formulae || []).map(f => ({id: `formula:${f.name}`, name: f.name, installed: (f.installed_versions || []).slice(-1)[0] || '?', available: f.current_version, kind: 'formula'})),
         ...(j.casks || []).map(c => ({id: `cask:${c.name}`, name: c.name, installed: (c.installed_versions || []).slice(-1)[0] || '?', available: c.current_version, kind: 'cask'}))
       ];
-    })());
-    if (MAS) tasks.push(sh(MAS, ['outdated'], {timeout: 120000}).then(parseMas));
-    tasks.push(sh('/usr/sbin/softwareupdate', ['--list'], {timeout: 180000}).then(parseSoftwareUpdate).catch(e => parseSoftwareUpdate(String(e.stdout || ''))));
-    const results = await Promise.allSettled(tasks);
-    const items = results.flatMap(r => r.status === 'fulfilled' ? r.value : []);
-    this.cache = {items, checkedAt: new Date().toISOString(), brew: !!BREW};
+    })()]);
+    if (MAS) tasks.push(['appstore', sh(MAS, ['outdated'], {timeout: 120000}).then(parseMas)]);
+    tasks.push(['macos', sh('/usr/sbin/softwareupdate', ['--list'], {timeout: 180000}).then(parseSoftwareUpdate).catch(e => {
+      const items = parseSoftwareUpdate(String(e.stdout || ''));
+      if (!items.length) throw e;
+      return items;
+    })]);
+    this.cache = {...collect(tasks.map(([source]) => source), await Promise.allSettled(tasks.map(([, p]) => p))), checkedAt: new Date().toISOString(), brew: !!BREW};
     return localize(this.cache);
   }
 
@@ -69,4 +77,4 @@ class MacUpdates {
   }
 }
 
-module.exports = {MacUpdates, parseSoftwareUpdate, parseMas};
+module.exports = {MacUpdates, parseSoftwareUpdate, parseMas, collect};

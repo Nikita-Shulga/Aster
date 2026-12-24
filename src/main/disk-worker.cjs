@@ -4,6 +4,7 @@ const {parentPort, workerData} = require('node:worker_threads');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const {diskSize, onlineOnly, CLUSTER} = require('./filesize.cjs');
 
 const TYPES = {
   Video: 'mp4 mkv avi mov wmv flv webm m4v mpg mpeg ts m2ts vob 3gp',
@@ -38,11 +39,28 @@ function progress(force, extra) {
   parentPort.postMessage({type: 'progress', files, bytes, current, ...extra});
 }
 
+// Hard links: several names for one file. Its space is counted once, and its names are not copies of each other.
+// Windows file numbers don't fit a JavaScript number, so they are read as BigInt (only for files with several names).
+function fileKey(full, st) {
+  if (!(st.nlink > 1)) return null;
+  if (MAC) return `${st.dev}:${st.ino}`;
+  try { const b = fs.lstatSync(full, {bigint: true}); return b.ino ? `${b.dev}:${b.ino}` : null; } catch { return null; }
+}
+
 function analyze(root) {
+  // Some network drives never report used blocks; everything would look empty, so sizes are read as reported there.
+  const r = measure(root, false);
+  if (r.sawLarge && !r.sawBlocks) { files = 0; bytes = 0; return strip(measure(root, true), true); }
+  return strip(r, false);
+}
+const strip = ({sawLarge, sawBlocks, ...r}, logical) => ({...r, logical});
+
+function measure(root, logical) {
   const TOP = 500;
   const top = []; // largest files, kept sorted descending
   const types = new Map();
-  let errors = 0;
+  const seen = new Set();
+  let errors = 0, sawLarge = false, sawBlocks = false;
   const walk = (dir, name) => {
     const node = {n: name, s: 0, f: 0, c: []};
     let entries;
@@ -58,8 +76,12 @@ function analyze(root) {
       } else if (e.isFile()) {
         let st;
         try { st = fs.lstatSync(full); } catch { errors++; continue; }
-        const size = st.size;
-        node.s += size; node.f++; files++; bytes += size;
+        if (st.size >= CLUSTER) { sawLarge = true; if (st.blocks > 0) sawBlocks = true; }
+        node.f++; files++;
+        const key = fileKey(full, st);
+        if (key) { if (seen.has(key)) continue; seen.add(key); }
+        const size = diskSize(st, logical);
+        node.s += size; bytes += size;
         const ext = path.extname(e.name).slice(1).toLowerCase();
         const type = EXT_TYPE.get(ext) || 'Other';
         const t = types.get(type) || {bytes: 0, count: 0, exts: new Map()};
@@ -79,7 +101,7 @@ function analyze(root) {
   const tree = walk(root, root);
   progress(true);
   const typeList = [...types.entries()].map(([name, t]) => ({name, bytes: t.bytes, count: t.count, exts: [...t.exts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([ext, b]) => ({ext: ext || '(none)', bytes: b}))})).sort((a, b) => b.bytes - a.bytes);
-  return {tree, top, types: typeList, files, bytes, errors};
+  return {tree, top, types: typeList, files, bytes, errors, sawLarge, sawBlocks};
 }
 
 function hashFile(file, limit) {
@@ -101,6 +123,8 @@ function hashFile(file, limit) {
 
 function duplicates(roots, minSize) {
   const bySize = new Map();
+  const seen = new Set();
+  let online = 0, found = [], sawBlocks = false;
   const walk = dir => {
     let entries;
     try { entries = fs.readdirSync(dir, {withFileTypes: true}); } catch { return; }
@@ -113,13 +137,25 @@ function duplicates(roots, minSize) {
       let st; try { st = fs.lstatSync(full); } catch { continue; }
       files++; bytes += st.size;
       if (st.size < minSize) continue;
-      const list = bySize.get(st.size);
-      const item = {path: full, mtime: st.mtimeMs};
-      if (list) list.push(item); else bySize.set(st.size, [item]);
+      const key = fileKey(full, st);
+      if (key) { if (seen.has(key)) continue; seen.add(key); }
+      const cloud = onlineOnly(st);
+      if (st.blocks > 0) sawBlocks = true;
+      found.push({path: full, mtime: st.mtimeMs, size: st.size, cloud});
       progress(false, {phase: 'scan'});
     }
   };
-  for (const r of roots) walk(r);
+  for (const r of roots) {
+    found = []; sawBlocks = false;
+    walk(r);
+    // Files that are only in the cloud are left out: comparing them would download them. A drive that reports no used
+    // blocks at all (some network shares) says nothing about the cloud, so everything on it is compared.
+    for (const {size, cloud, ...item} of found) {
+      if (cloud && sawBlocks) { online++; continue; }
+      const list = bySize.get(size);
+      if (list) list.push(item); else bySize.set(size, [item]);
+    }
+  }
   const candidates = [...bySize.entries()].filter(([, l]) => l.length > 1);
   const totalToHash = candidates.reduce((n, [s, l]) => n + s * l.length, 0);
   let hashed = 0;
@@ -143,7 +179,7 @@ function duplicates(roots, minSize) {
   }
   groups.sort((a, b) => b.size * (b.files.length - 1) - a.size * (a.files.length - 1));
   progress(true, {phase: 'done'});
-  return {groups: groups.slice(0, 5000), files, bytes};
+  return {groups: groups.slice(0, 5000), files, bytes, online};
 }
 
 // Folders with nothing in them (or only .DS_Store / Thumbs.db), reported at their top-most empty level. System

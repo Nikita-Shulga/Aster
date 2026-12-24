@@ -10,7 +10,7 @@ function autoItems() {
   const rules = shared.cleaner.rules || [];
   const saved = app.settings?.cleanerSelection;
   const chosen = new Set(Array.isArray(saved) ? saved : rules.filter(r => r.defaultOn).map(r => r.id));
-  return rules.filter(r => chosen.has(r.id) && r.installed && r.verdict === 'safe' && !r.admin && !r.fda).length;
+  return rules.filter(r => chosen.has(r.id) && r.installed && r.verdict === 'safe' && !r.admin && (!r.fda || app.system?.fda)).length;
 }
 function autoCard() {
   const a = sched.info;
@@ -162,12 +162,12 @@ export default definePage({
     async theme(el) { await save({theme: el.dataset.v}); },
     async language(el) { const s = await save({language: el.dataset.v}); setLanguage(s.language); },
     async flag(el) { await save({[el.dataset.k]: el.checked}); toast(t('common.saved'), {type: 'success', timeout: 1500}); },
-    async exclude() { const p = await api('settings.pickExclusion'); if (p) await save({exclusions: [...(app.settings.exclusions || []), p]}); },
+    async exclude() { const p = await api('settings.pickExclusion'); if (p && !(app.settings.exclusions || []).includes(p)) await save({exclusions: [...(app.settings.exclusions || []), p]}); },
     async unexclude(el) { const list = [...app.settings.exclusions]; list.splice(+el.dataset.i, 1); await save({exclusions: list}); },
     autoEnable(el) { return setSchedule({enabled: el.checked}); },
     autoFreq(el) { return setSchedule({frequency: el.dataset.v}); },
     autoNotify(el) { return setSchedule({notify: el.checked}); },
     github() { api('shell.openUrl', {url: 'https://github.com/Nikita-Shulga/Aster'}); },
-    data() { api('backups.openFolder'); }
+    data() { api('app.openData'); }
   }
 });

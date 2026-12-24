@@ -1,4 +1,5 @@
-import {html, str, ic, api, app, setApp, demo, fail, toast, modal, isMac, t, th} from './lib.js';
+import {html, str, ic, api, app, setApp, demo, fail, toast, modal, onEvent, isMac, t, th} from './lib.js';
+import {initPalette, togglePalette} from './palette.js';
 import {setLanguage, onLanguageChange} from './i18n.js';
 import {logo} from './icons.js';
 import overview from './pages/overview.js';
@@ -63,9 +64,9 @@ export function renderNav() {
   const foot = document.getElementById('sidebar-foot');
   const s = app.system;
   foot.innerHTML = str(html`
-    ${isMac ? (s && s.fda === false ? html`<button class="admin-chip" data-relaunch style="cursor:pointer;text-align:left">${ic('lock', 18)}<div><strong>${t('app.limitedAccess')}</strong><span class="faint">${t('app.limitedAccessHint')}</span></div></button>`
+    ${isMac ? (s && s.fda === false ? html`<button class="admin-chip" data-relaunch title="${t('app.limitedAccessHint')}" style="cursor:pointer;text-align:left">${ic('lock', 18)}<div><strong>${t('app.limitedAccess')}</strong><span class="faint">${t('app.limitedAccessHint')}</span></div></button>`
         : s ? html`<div class="admin-chip ok">${ic('shield', 18)}<div><strong>${t('app.fullDiskAccess')}</strong><span class="faint">${t('app.fullDiskAccessHint')}</span></div></div>` : '')
-      : s && !s.admin ? html`<button class="admin-chip" data-relaunch style="cursor:pointer;text-align:left">${ic('shield', 18)}<div><strong>${t('app.standardMode')}</strong><span class="faint">${t('app.standardModeHint')}</span></div></button>`
+      : s && !s.admin ? html`<button class="admin-chip" data-relaunch title="${t('app.standardModeHint')}" style="cursor:pointer;text-align:left">${ic('shield', 18)}<div><strong>${t('app.standardMode')}</strong><span class="faint">${t('app.standardModeHint')}</span></div></button>`
       : s ? html`<div class="admin-chip ok">${ic('shield', 18)}<div><strong>${t('app.administrator')}</strong><span class="faint">${t('app.administratorHint')}</span></div></div>` : ''}
     ${navItem('settings')}`);
 }
@@ -95,6 +96,21 @@ function paintChrome() {
   const banner = document.getElementById('demo-banner');
   if (banner) banner.textContent = t('app.demoBanner');
   if (current) document.getElementById('crumb').textContent = current.title;
+  document.getElementById('quick').innerHTML = str(html`${ic('search', 15)}<span>${t('palette.button')}</span><kbd class="kbd">${isMac ? '⌘K' : 'Ctrl K'}</kbd>`);
+}
+
+// Keyboard shortcuts. Letters are read from the key's place on the keyboard when the layout has no Latin letters
+// (Russian), so Ctrl+K works in every layout.
+function shortcut(e) {
+  if (!(isMac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return;
+  const key = /^[a-z,]$/i.test(e.key) ? e.key.toLowerCase() : {KeyK: 'k', KeyF: 'f', Comma: ','}[e.code];
+  if (!['k', 'f', ','].includes(key)) return;
+  e.preventDefault();
+  if (key === 'k') { togglePalette(); return; }
+  if (document.querySelector('dialog[open]')) return;
+  if (key === ',') { navigate('settings'); return; }
+  const field = document.querySelector('#page .search .input');
+  if (field) { field.focus(); field.select(); } else togglePalette();
 }
 
 // Switching the language re-renders everything at once: the frame, the sidebar and the current page.
@@ -115,7 +131,7 @@ async function boot() {
         <div class="sidebar-foot" id="sidebar-foot"></div>
       </aside>
       <div class="main">
-        <header class="topbar"><div class="crumbs">Aster ${ic('chevronRight', 14)} <strong id="crumb"></strong></div></header>
+        <header class="topbar"><div class="crumbs">Aster ${ic('chevronRight', 14)} <strong id="crumb"></strong></div><span class="spacer"></span><button class="quick" id="quick" type="button"></button></header>
         <main class="content" id="main"><div class="page" id="page"></div></main>
       </div>
     </div>
@@ -125,6 +141,18 @@ async function boot() {
     const n = e.target.closest('[data-nav]');
     if (n) navigate(n.dataset.nav);
     if (e.target.closest('[data-relaunch]')) relaunchAsAdmin();
+  });
+  initPalette({pages: PAGES, navigate});
+  document.getElementById('quick').addEventListener('click', togglePalette);
+  window.addEventListener('keydown', shortcut);
+  window.addEventListener('aster-error', e => fail(e.detail));
+  // Commands from the macOS menu bar (Settings…, Check for Updates…, Search…).
+  onEvent(e => {
+    if (e.channel !== 'command') return;
+    if (e.palette) { togglePalette(); return; }
+    if (document.querySelector('dialog[open]')) return;
+    navigate(e.page);
+    if (e.run) setTimeout(() => byId[e.page]?.on?.[e.run]?.call(byId[e.page]), 50);
   });
   paintChrome();
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme(app.settings?.theme || 'system'));

@@ -44,7 +44,7 @@ function ruleTree() {
         return html`<div class="rule-app ${open.has(key) ? 'open' : ''}">
           <div class="rule-app-head" data-action="toggleApp" data-app="${key}">
             ${ic('chevronRight', 14, 'chev')}
-            ${checkbox(`data-change="selectApp" data-app="${key}" aria-label="${t('cleaner.selectApp', {app: a.name})}" ${usable.length ? '' : 'disabled'}`, usable.length && on === usable.length, on > 0 && on < usable.length)}
+            ${checkbox(html`data-change="selectApp" data-app="${key}" aria-label="${t('cleaner.selectApp', {app: a.name})}" ${usable.length ? '' : 'disabled'}`, usable.length && on === usable.length, on > 0 && on < usable.length)}
             ${appTile(a.id, a.name)}
             <span class="name truncate">${a.name}</span>
             <span class="faint" style="font-size:12px">${on}/${a.rules.length}</span>
@@ -54,7 +54,7 @@ function ruleTree() {
               const locked = (r.admin && !app.system?.admin) || (r.fda && app.system?.fda === false);
               const v = VERDICTS[r.verdict] || VERDICTS.safe;
               return html`<label class="rule" title="${locked ? t(isMac ? 'cleaner.rule.needsFda' : 'cleaner.rule.needsAdmin', {verdict: v.label}) : v.label}">
-                ${checkbox(`data-change="selectRule" data-id="${r.id}" ${locked ? 'disabled' : ''}`, !locked && c.selected.has(r.id))}
+                ${checkbox(html`data-change="selectRule" data-id="${r.id}" ${locked ? 'disabled' : ''}`, !locked && c.selected.has(r.id))}
                 <span class="vdot ${v.tone}"></span>
                 <span class="grow truncate">${r.name}</span>
                 ${locked ? ic('lock', 14, 'lock') : ''}
@@ -193,6 +193,7 @@ export default definePage({
         <div>${rightPane()}</div>
       </div>`;
   },
+  openApp(id) { open.add(id); }, // from the quick search
   onMount() {
     this.listener = () => this.update();
     shared.listeners.add(this.listener);
@@ -231,10 +232,13 @@ export default definePage({
       c.phase = 'cleaning'; c.progress = {index: 0, total: 1, label: loc.label}; notify();
       try {
         const res = await api('cleaner.clean', {ids: [id], paths: [path], closeApps: !!app.settings?.closeAppsBeforeCleaning});
-        loc.bytes = 0; loc.files = 0;
-        r.locations = r.locations.filter(l => l !== loc);
+        // Nothing was cleaned because the app is running: the location stays in the list.
+        const blocked = res.results[0]?.blocked;
+        if (blocked) { toast(t('cleaner.locBlocked', {reason: blocked}), {type: 'error'}); return; }
+        loc.bytes = Math.max(0, loc.bytes - res.freed); loc.files = Math.max(0, loc.files - res.deleted);
+        if (!loc.files) r.locations = r.locations.filter(l => l !== loc);
         r.bytes = Math.max(0, r.bytes - res.freed); r.files = Math.max(0, r.files - res.deleted);
-        r.sample = r.sample.filter(f => !f.path.startsWith(path));
+        r.sample = r.sample.filter(f => f.path !== path && !f.path.startsWith(path.replace(/[\\/]+$/, '') + (isMac ? '/' : '\\')));
         persistCleaner();
         toast(res.skipped ? t('cleaner.freedSkipped', {size: bytes(res.freed), count: res.skipped}) : t('cleaner.freed', {size: bytes(res.freed)}), {type: 'success'});
       } finally { c.phase = 'analyzed'; notify(); }

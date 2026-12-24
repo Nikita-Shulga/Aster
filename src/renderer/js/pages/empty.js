@@ -79,7 +79,7 @@ export default definePage({
       <div class="card" style="margin-top:12px">
         <label class="list-row" style="min-height:44px;background:var(--surface-2);cursor:pointer">${checkbox('data-change="pickAll"', shownOn && shownOn === shown.length, shownOn > 0 && shownOn < shown.length)}<span class="muted grow">${t('empty.selectAll', {count: shown.length})}</span></label>
         ${shown.slice(0, s.limit).map(f => html`<label class="list-row" style="cursor:pointer">
-          ${checkbox(`data-change="pick" data-path="${f.path}"`, s.selected.has(f.path))}
+          ${checkbox(html`data-change="pick" data-path="${f.path}"`, s.selected.has(f.path))}
           <div class="tile" style="width:30px;height:30px;border-radius:8px">${ic('folder', 15)}</div>
           <div class="grow" style="min-width:0"><div class="row" style="gap:8px"><span class="truncate" style="font-weight:500">${baseName(f.path)}</span>${f.nested ? html`<span class="badge">${t('empty.nested', {count: f.nested})}</span>` : ''}</div>
             <div class="meta truncate mono" title="${f.path}">${dirName(f.path)}</div></div>

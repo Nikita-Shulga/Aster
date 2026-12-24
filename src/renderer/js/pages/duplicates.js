@@ -1,4 +1,4 @@
-import {html, ic, api, app, bytes, num, date, checkbox, empty, modal, toast, bar, pct, onEvent, previousScan, t, th} from '../lib.js';
+import {html, esc, ic, api, app, bytes, num, date, checkbox, empty, modal, toast, bar, pct, onEvent, previousScan, t, th} from '../lib.js';
 import {definePage} from '../page.js';
 import {chip, countOptions, search as searchBox, filterHandlers, driveOf, baseName} from '../filters.js';
 import {isMac} from '../lib.js';
@@ -17,7 +17,7 @@ onEvent(e => {
   const hashing = e.phase === 'hash';
   const ratio = hashing && e.totalToHash ? Math.min(100, e.hashed / e.totalToHash * 100) : null;
   el.innerHTML = `<div class="row" style="gap:28px;margin-bottom:8px"><div class="stat"><span class="k">${t(hashing ? 'duplicates.comparing' : 'duplicates.filesScanned')}</span><span class="v num">${hashing ? Math.round(ratio) + '%' : num(e.files)}</span></div><div class="stat"><span class="k">${t('duplicates.scannedSize')}</span><span class="v num">${bytes(e.bytes)}</span></div></div>
-    <div class="faint truncate mono" style="font-size:11.5px">${String(e.current || '').replace(/[<>&]/g, '')}</div>
+    <div class="faint truncate mono" style="font-size:11.5px">${esc(e.current)}</div>
     <div class="progress ${ratio == null ? 'indeterminate' : ''}" style="margin-top:14px"><div style="width:${ratio ?? 0}%"></div></div>`;
 });
 
@@ -82,7 +82,8 @@ export default definePage({
     const all = s.result.groups;
     const groups = shownGroups();
     const filtered = groups.length !== all.length;
-    const note = s.restored ? previousScan(s.result.at, {label: t('duplicates.searchAgain')}) : '';
+    const note = html`${s.restored ? previousScan(s.result.at, {label: t('duplicates.searchAgain')}) : ''}
+      ${s.result.online ? html`<div class="callout" style="margin-bottom:12px">${ic('info', 18)}<div class="grow">${t('duplicates.online', {count: s.result.online})}</div></div>` : ''}`;
     if (!all.length) return html`${head}${note}<div class="card">${empty({iconName: 'check', title: t('duplicates.none'), text: allDrives() ? t('duplicates.checkedAll', {count: s.result.files}) : s.root ? t('duplicates.checkedIn', {count: s.result.files, root: s.root}) : t('duplicates.checkedPrevious', {count: s.result.files})})}</div>`;
     const selSize = all.reduce((n, g) => n + g.files.filter(f => s.selected.has(f.path)).length * g.size, 0);
     return html`${head}
@@ -107,7 +108,7 @@ export default definePage({
         ${groups.slice(0, s.limit).map(g => html`<div class="dupe-group">
           <div class="dupe-head"><span class="badge">${t('duplicates.copies', {count: g.files.length})}</span><span style="font-weight:600" class="num">${t('duplicates.each', {size: bytes(g.size)})}</span><span class="faint truncate grow">${baseName(g.files[0].path)}</span>${drivesOf(g).length > 1 ? html`<span class="badge blue">${drivesOf(g).join(' + ')}</span>` : ''}<span class="faint num" style="font-size:12px">${t('duplicates.reclaimable', {size: bytes(g.size * (g.files.length - 1))})}</span></div>
           ${g.files.map(f => html`<label class="dupe-file">
-            ${checkbox(`data-change="pickFile" data-path="${f.path}" data-g="${g.idx}"`, s.selected.has(f.path))}
+            ${checkbox(html`data-change="pickFile" data-path="${f.path}" data-g="${g.idx}"`, s.selected.has(f.path))}
             <span class="drive-tag">${driveOf(f.path)}</span>
             <span class="p truncate grow selectable" title="${f.path}">${f.path}</span>
             <span class="faint num" style="font-size:12px;white-space:nowrap">${date(f.mtime)}</span>
@@ -166,7 +167,8 @@ export default definePage({
       s.result.wasted = s.result.groups.reduce((n, g) => n + g.size * (g.files.length - 1), 0);
       gone.forEach(p => s.selected.delete(p));
       persist();
-      toast(tb('duplicates.moved', {count: r.done.length, size: bytes(r.bytes)}), {type: 'success'});
+      toast(`${tb('duplicates.moved', {count: r.done.length, size: bytes(r.bytes)})}${r.failed.length ? ` · ${t('disk.failed', {count: r.failed.length})}` : ''}`, {type: r.failed.length ? 'info' : 'success'});
+      if (r.failed[0]?.error) toast(r.failed[0].error, {type: 'error', timeout: 8000});
       this.update();
     }
   }

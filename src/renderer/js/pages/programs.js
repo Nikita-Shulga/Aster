@@ -1,4 +1,4 @@
-import {html, ic, api, app, bytes, num, date, checkbox, empty, modal, toast, avatar, busyModal, str, raw, isMac, t, th} from '../lib.js';
+import {html, ic, api, app, bytes, num, date, checkbox, empty, modal, toast, avatar, busyModal, str, isMac, t, th} from '../lib.js';
 import {definePage} from '../page.js';
 import {chip, countOptions, search as searchBox, resultLine, filterHandlers, SIZE_BUCKETS, AGE_BUCKETS, daysSince, bucketTest} from '../filters.js';
 
@@ -106,7 +106,7 @@ async function leftovers(page, item, {afterUninstall = false} = {}) {
     <p>${afterUninstall ? t('programs.leftBehind', {name: item.name}) : t('programs.appearToBelong', {name: item.name})} ${t(isMac ? 'programs.leftoversNoteMac' : 'programs.leftoversNote')}</p>
     <div class="modal-list selectable" style="max-height:320px;padding:4px 10px">
       ${res.items.map(x => html`<label class="leftover-row">
-        ${raw(`<input type="checkbox" class="cb" name="lo" value="${x.id}" ${isInstallFolder(x) && !afterUninstall ? '' : 'checked'}>`)}
+        ${html`<input type="checkbox" class="cb" name="lo" value="${x.id}" ${isInstallFolder(x) && !afterUninstall ? '' : 'checked'}>`}
         <span class="tile ${x.kind === 'registry' ? 'amber' : 'blue'}" style="width:28px;height:28px;border-radius:8px">${ic(x.kind === 'registry' ? 'key' : x.kind === 'file' ? 'file' : 'folder', 14)}</span>
         <div class="truncate"><div class="p truncate" title="${x.path}">${x.path}</div><div class="faint" style="font-size:11.5px">${x.reason}${x.detail ? ` · ${x.detail}` : ''}</div></div>
         <span class="num faint">${x.kind === 'registry' ? '' : bytes(x.size)}</span>
@@ -177,7 +177,7 @@ export default definePage({
         ${rosetta.length && s.f.arch !== 'intel' ? html`<div class="callout amber" style="margin:12px 16px 0">${ic('info', 16)}<div class="grow">${th('programs.rosettaNote', {count: rosetta.length})}</div><button class="btn btn-secondary btn-sm" data-action="showIntel">${t('programs.showIntel')}</button></div>` : ''}
         ${resultLine(list.length, s.items.length, s.f, 'programs.showing')}
         ${list.length ? html`<div class="table-wrap" style="margin-top:8px"><table class="table">
-          <thead><tr><th class="w-cb">${checkbox(`data-change="all" aria-label="${t('programs.selectAll')}"`, list.length && list.every(i => s.selected.has(i.id)), list.some(i => s.selected.has(i.id)) && !list.every(i => s.selected.has(i.id)))}</th>
+          <thead><tr><th class="w-cb">${checkbox(html`data-change="all" aria-label="${t('programs.selectAll')}"`, list.length && list.every(i => s.selected.has(i.id)), list.some(i => s.selected.has(i.id)) && !list.every(i => s.selected.has(i.id)))}</th>
             ${sortHead('name', t('programs.program'))}${sortHead('drive', t(isMac ? 'programs.volume' : 'programs.drive'))}${isMac ? sortHead('used', t('programs.lastOpened')) : sortHead('date', t('programs.installed'))}${sortHead('size', t('programs.size'), 'right')}<th></th></tr></thead>
           <tbody>${list.map(i => html`<tr class="${s.selected.has(i.id) ? 'selected' : ''}">
             <td class="w-cb">${checkbox(str(html`data-change="pick" data-id="${i.id}" aria-label="${t('programs.selectOne', {name: i.name})}"`), s.selected.has(i.id))}</td>
@@ -201,6 +201,7 @@ export default definePage({
         <button class="btn btn-ghost btn-sm" data-action="clearSel">${t('programs.clear')}</button><button class="btn btn-danger btn-sm" data-action="batch">${ic('trash', 15)} ${t('programs.uninstallN', {count: sel.length})}</button></div>` : ''}`;
   },
   afterRender() { if (s.items) loadIcons(this, filtered()); },
+  find(text) { Object.assign(s.f, structuredClone(DEFAULT_FILTERS), {search: text}); }, // from the quick search
   onMount() { if (!s.items && !s.loading) load(this); else if (s.items && !s.measuring) measureMissing(this); },
   on: {
     refresh() { return load(this); },
